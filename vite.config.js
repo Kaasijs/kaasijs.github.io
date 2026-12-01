@@ -7,7 +7,7 @@ const head = () => ({
   name: 'head',
   transformIndexHtml: () => ({
     tags: [
-      { tag: 'script', children: "let t; try { t = localStorage.theme } catch {} document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')" },
+      { tag: 'script', children: "let t; try { t = localStorage.theme } catch {} document.documentElement.dataset.theme = t || 'dark'" },
       { tag: 'link', attrs: { rel: 'icon', href: '/assets/paw-heart.webp' } },
       ...['SplatoonRegular', 'SplatoonBold'].map((font) => ({ tag: 'link', attrs: { rel: 'preload', href: `/assets/${font}.otf`, as: 'font', type: 'font/otf', crossorigin: true } })),
     ],

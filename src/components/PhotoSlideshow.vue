@@ -56,7 +56,7 @@ onBeforeUnmount(() => stop?.())
 <style scoped>
 .slideshow { position: absolute; inset: 0; overflow: clip; }
 .track { display: flex; height: 100%; will-change: transform; }
-.tile { flex: none; width: max(100vw / 5.5, 170px); /* ~5½ tall photos across a desktop screen */ height: 100%; padding: 0; background: none; cursor: zoom-in; transition: width 0.4s var(--ease); }
+.tile { flex: none; width: max(100vw / 5.5, 170px); /* ~5½ tall photos across a desktop screen */ height: 100%; padding: 0; background: none; cursor: zoom-in; transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
 .tile:hover { width: max(100vw / 3.6, 260px); } /* the hovered photo widens and pushes its neighbours aside */
 .tile img { width: 100%; height: 100%; object-fit: cover; transition: filter 0.3s; }
 .tile:hover img { filter: brightness(1.12) saturate(1.1); }

@@ -65,7 +65,8 @@ const { open, show, close } = usePhoto(recent)
 /* the avatar fills the hero; --avatar-x is where its body sits across it, and clicks pass through to the photos */
 .hero-avatar { --avatar-x: 0.76; --avatar-crop: 0.55; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 
-.intro { position: relative; z-index: 2; padding-bottom: 6svh; color: var(--on-photo); }
+/* the intro is only text and a logo, so clicks and hovers pass through it to the photos behind */
+.intro { position: relative; z-index: 2; padding-bottom: 6svh; color: var(--on-photo); pointer-events: none; }
 .logo { width: min(600px, 40vw); filter: drop-shadow(6px 6px 0 var(--outline)); animation: pop 0.9s var(--ease); }
 .intro p { max-width: 460px; margin: 8px 0 18px; font-size: 1.6rem; text-shadow: var(--text-shadow); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
