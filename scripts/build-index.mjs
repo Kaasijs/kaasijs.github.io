@@ -8,15 +8,15 @@ import { exiftool } from 'exiftool-vendored'
 import sharp from 'sharp'
 
 const RECENT = 10
-// Web-size copies are made here (public/web/) so the site never loads the multi-megabyte originals.
-// To serve them from a CDN or bucket instead, upload public/web/ there and build with PHOTO_BASE=https://your.cdn
+// Web-size copies are made here (.cache/web/, which Vite serves at /web/ and copies into dist/web/) so the site never loads the multi-megabyte originals.
+// To serve them from a CDN or bucket instead, upload .cache/web/ there and build with PHOTO_BASE=https://your.cdn
 const SIZES = { thumb: 480, medium: 1200, large: 2400 } // widths in px
 const BASE = (process.env.PHOTO_BASE ?? '').replace(/\/$/, '')
 const exists = (file) => stat(file).then(() => true, () => false)
 async function resize(file, id) {
   const urls = {}
   for (const [name, width] of Object.entries(SIZES)) {
-    const out = `public/web/${id}-${width}.webp`
+    const out = `.cache/web/${id}-${width}.webp`
     if (!(await exists(out)) || (await stat(out)).mtimeMs < (await stat(`public/photos/${file}`)).mtimeMs) {
       await sharp(`public/photos/${file}`).rotate().resize({ width, withoutEnlargement: true }).webp({ quality: 78 }).toFile(out)
     }
@@ -25,12 +25,12 @@ async function resize(file, id) {
   return urls
 }
 const list = (v) => [].concat(v || []) // a tag may hold one value or many
-const slug = (name) => name.toLowerCase().replace(/\s+/g, '-') // profile pictures are public/profiles/<slug>.png
+const slug = (name) => name.toLowerCase().replace(/\s+/g, '-') // profile pictures are public/profiles/<slug>.webp (or .png)
 const write = (file, data) => writeFile(`src/${file}.json`, JSON.stringify(data, null, 2))
 
 try {
   const files = (await readdir('public/photos').catch(() => [])).filter((f) => /\.jpe?g$/i.test(f))
-  await mkdir('public/web', { recursive: true })
+  await mkdir('.cache/web', { recursive: true })
   const photos = await Promise.all(files.map(async (file) => {
     const t = await exiftool.read(`public/photos/${file}`)
     const id = file.replace(/\.[^.]+$/, '') // stable identity for links: #photo-<id>
@@ -58,7 +58,7 @@ try {
   const profiles = new Set(await readdir('public/profiles').catch(() => []))
   const people = [...new Set(photos.flatMap((p) => p.people))]
     .sort((a, b) => a.localeCompare(b))
-    .map((name) => ({ name, profile: profiles.has(`${slug(name)}.png`) ? `/profiles/${slug(name)}.png` : '' }))
+    .map((name) => ({ name, profile: ['webp', 'png'].map((ext) => `${slug(name)}.${ext}`).find((f) => profiles.has(f))?.replace(/^/, '/profiles/') ?? '' }))
 
   await Promise.all([write('photos', photos), write('recent', photos.slice(0, RECENT)), write('people', people)])
   console.log(`indexed ${photos.length} photos, ${people.length} people`)

@@ -45,7 +45,7 @@ onBeforeUnmount(() => stop?.())
         :tabindex="i >= set.length ? -1 : 0"
         @click="emit('open', photo)"
       >
-        <img :src="photo.thumb" :srcset="`${photo.thumb} 480w, ${photo.medium} 1200w`" sizes="max(18vw, 170px)" alt="" draggable="false" />
+        <img :src="photo.medium" :srcset="`${photo.medium} 1200w, ${photo.large} 2400w`" sizes="(max-width: 700px) 100vw, 40vw" alt="" draggable="false" />
       </button>
     </div>
     <button class="arrow prev" type="button" aria-label="Previous photo" @click="nudge(-1)">‹</button>

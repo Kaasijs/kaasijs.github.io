@@ -1,4 +1,4 @@
-import { copyFileSync } from 'node:fs'
+import { cpSync, copyFileSync, createReadStream, existsSync, rmSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
@@ -24,10 +24,29 @@ const pagesFallback = () => {
   }
 }
 
+// Resized photos are generated into .cache/web (public/ stays untouched): served at /web/ in dev, copied into dist/web at build.
+// The original JPGs in public/photos are never loaded by the site, so they are left out of the build.
+const webPhotos = () => {
+  let dist
+  return {
+    name: 'web-photos',
+    configResolved: (config) => { dist = config.build.outDir },
+    configureServer: (server) => {
+      server.middlewares.use('/web', (req, res, next) => {
+        const file = `.cache/web${decodeURIComponent(req.url.split('?')[0])}`
+        if (!existsSync(file)) return next()
+        res.setHeader('Content-Type', 'image/webp')
+        createReadStream(file).pipe(res)
+      })
+    },
+    writeBundle: () => { cpSync('.cache/web', `${dist}/web`, { recursive: true }); rmSync(`${dist}/photos`, { recursive: true, force: true }) },
+  }
+}
+
 // kaasijs.github.io is a user site, so it is served from the domain root.
 export default defineConfig({
   base: '/',
-  plugins: [vue({ features: { optionsAPI: false } }), head(), pagesFallback()],
+  plugins: [vue({ features: { optionsAPI: false } }), head(), pagesFallback(), webPhotos()],
   server: { port: 8080 },
   build: {
     // Static files live in public/ (served at /assets/... and /photos/...),
