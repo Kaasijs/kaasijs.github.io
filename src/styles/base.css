@@ -16,8 +16,8 @@
   --on-photo: #fff;   /* text that sits on top of photos */
   --scrim: rgba(20, 8, 18, 0.7);
   --shadow: 4px 4px 0 rgba(58, 21, 48, 0.35);
-  --text-shadow: 3px 3px 0 var(--outline);
-  --heading-shadow: 3px 3px 0 var(--pink); /* headings sit on the pale page: a dark shadow would smudge their dark text */
+  --text-shadow: 3px 3px 0 rgba(42, 18, 37, 0.5); /* dark and see-through, in both themes */
+  --heading-shadow: var(--text-shadow);
   --radius: 20px;
   --radius-pill: 999px;
   --tile: 400px; /* background tile size; the scroll animation moves exactly one tile */
@@ -36,7 +36,6 @@
   --blue-soft: #1c3a4a;
   --line: #3a2842;
   --shadow: 4px 4px 0 rgba(0, 0, 0, 0.6);
-  --heading-shadow: var(--text-shadow);
   color-scheme: dark;
 }
 
