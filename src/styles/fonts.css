@@ -1,0 +1,23 @@
+/* Custom fonts shipped in public/assets */
+@font-face {
+  font-family: 'Splatoon';
+  src: url('/assets/SplatoonRegular.otf') format('opentype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Splatoon';
+  src: url('/assets/SplatoonBold.otf') format('opentype');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Chippy';
+  src: url('/assets/ChippyfontRegular.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Chippy';
+  src: url('/assets/ChippyfontBold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}

@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+*.log
+src/photos.json
+src/recent.json
+src/people.json
+public/web/
