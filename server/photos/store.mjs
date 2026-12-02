@@ -16,6 +16,9 @@ function revive(item) { // a record from a file on disk, with anything missing o
   rec.people = Array.isArray(item.people) ? item.people.map(String) : []
   rec.tags = Array.isArray(item.tags) ? item.tags.map(String) : []
   rec.private = item.private === true
+  rec.unlisted = item.unlisted === true && !rec.private
+  rec.favorite = item.favorite === true
+  rec.dh = /^[0-9a-f]{16}$/.test(item.dh ?? '') ? item.dh : '' // the fingerprint (see fingerprint.mjs); '' until it has been made
   rec.status = ['ok', 'unreadable', 'missing'].includes(item.status) ? item.status : 'unreadable' // unsure means hidden
   return rec
 }
@@ -36,6 +39,7 @@ export function createStore({ storage, dataDir }) {
     get: (id) => photos.get(id),
     all: () => (sorted ??= [...photos.values()].sort(byNewest)), // newest first
     upsert(rec) { photos.set(rec.id, rec); sorted = null; rev++ },
+    remove(id) { if (photos.delete(id)) { sorted = null; rev++ } },
 
     // the box's copy if it has one, else the local copy, else empty (the first sync then fills it)
     async load() {

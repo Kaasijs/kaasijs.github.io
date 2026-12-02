@@ -4,7 +4,7 @@ import { FIELDS, modesOf } from '../../shared/fields.js'
 import { HttpError } from '../errors.mjs'
 import { isSafe } from '../ids.mjs'
 import { normName } from '../policy.mjs'
-import { cleanList, cleanText, FIELD, normalizeTaken, PRIVATE_TAG } from './fields.mjs'
+import { cleanList, cleanText, FIELD, normalizeTaken, RESERVED_TAGS, visibilityOf } from './fields.mjs'
 
 const MAX_IDS = 25 // photos per request (the editor sends bigger selections in chunks)
 const MAX_OPS = 20
@@ -34,6 +34,9 @@ function cleanValue(field, value) {
     case 'bool':
       if (typeof value !== 'boolean') throw bad()
       return value
+    case 'enum':
+      if (!field.options.includes(value)) throw bad()
+      return value
     case 'date':
       if (value === null || value === '') return ''
       if (typeof value !== 'string') throw bad()
@@ -42,7 +45,7 @@ function cleanValue(field, value) {
     case 'list': {
       if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw bad()
       const list = cleanList(value, field)
-      if (field.key === 'tags' && list.some((item) => normName(item) === PRIVATE_TAG)) throw new HttpError(400, 'reserved_keyword') // that is the private switch
+      if (field.key === 'tags' && list.some((item) => RESERVED_TAGS.includes(normName(item)))) throw new HttpError(400, 'reserved_keyword') // those are the visibility and favorite switches
       return list
     }
     default:
@@ -66,7 +69,7 @@ function mergeList(current, mode, values) {
 
 // rec: the stored record, accessNames: who it is shared with, ops: validated. -> { next, changes: [{ field, before, after }], keys }
 export function applyOps(rec, accessNames, ops) {
-  const before = { ...rec, access: accessNames }
+  const before = { ...rec, access: accessNames, visibility: visibilityOf(rec) }
   const next = { ...before, people: [...rec.people], tags: [...rec.tags], access: [...accessNames] }
   for (const op of ops) {
     const field = FIELD.get(op.field)
@@ -74,6 +77,9 @@ export function applyOps(rec, accessNames, ops) {
     else if (field.type === 'date') next.taken = op.value === '' ? '' : normalizeTaken(op.value, next.taken) // a date alone keeps the time
     else next[field.key] = op.value
   }
+  if (next.visibility !== 'public') next.favorite = false // only public photos can be favorites
+  next.private = next.visibility === 'private' // the record keeps both: the field the editor sets and the flags the rules read
+  next.unlisted = next.visibility === 'unlisted'
   const changes = []
   for (const field of FIELDS) {
     const was = before[field.key]
@@ -84,10 +90,11 @@ export function applyOps(rec, accessNames, ops) {
   return { next, changes, keys: changes.map((change) => change.field) }
 }
 
-// Does a file, read back after the write, say what the next record says? (keywords and the private mark share one list in the
-// file, so they are checked together)
+// Does a file, read back after the write, say what the next record says? (keywords, the visibility and the favorite mark share one
+// list in the file, so they are checked together)
 export function tookTheChange(after, next, keys) {
   const check = new Set(keys)
-  if (check.has('tags') || check.has('private')) ['tags', 'private'].forEach((key) => check.add(key))
+  if (['tags', 'visibility', 'favorite'].some((key) => check.has(key))) ['tags', 'private', 'unlisted', 'favorite'].forEach((key) => check.add(key))
+  check.delete('visibility') // the file has no such key: its flags (private, unlisted) are what is read back
   return [...check].every((key) => (Array.isArray(after[key]) ? sameList(after[key], next[key]) : after[key] === next[key]))
 }

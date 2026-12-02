@@ -37,13 +37,14 @@ export async function makeJpeg(file, { width = 60, height = 40, color = '#cc3366
   await sharp({ create: { width, height, channels: 3, background: color } }).jpeg().toFile(file)
 }
 
-const BLANK = { title: '', description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false }
+const BLANK = { title: '', description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false, unlisted: false, favorite: false }
 
 // a JPEG in <root>/photos/originals with the given fields written into it (through the same code the editor will use)
 export async function addPhoto(root, metadata, name, fields = {}, look = {}) {
   const file = path.join(root, 'photos', 'originals', `${name}.jpg`)
   await makeJpeg(file, look)
-  if (Object.keys(fields).length) await metadata.write(file, tagsFor({ ...BLANK, ...fields }, Object.keys(fields)))
+  const keys = Object.keys(fields).map((key) => (key === 'private' || key === 'unlisted' ? 'visibility' : key)) // the flags are written as one field
+  if (keys.length) await metadata.write(file, tagsFor({ ...BLANK, ...fields }, keys))
   return file
 }
 

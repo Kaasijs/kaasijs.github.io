@@ -11,23 +11,23 @@ import { ADMIN, LUNA, MOCHI, counted, get, login, startApp } from './helpers.mjs
 
 const rec = (over = {}) => ({
   id: 'x', status: 'ok', title: 'T', description: '', photographer: '', copyright: '', event: '', city: '', country: '',
-  taken: '2026-11-30T10:00:00', people: ['Luna', 'Mochi'], tags: ['a', 'b'], private: false, ...over,
+  taken: '2026-11-30T10:00:00', people: ['Luna', 'Mochi'], tags: ['a', 'b'], private: false, unlisted: false, favorite: false, ...over,
 })
 const run = (record, ops, access = []) => applyOps(record, access, validateOps(ops))
 const fieldsOf = (result) => result.changes.map((c) => c.field)
 
 // ---- the rules ---------------------------------------------------------------------------------------------------------------------
 test('edit rules: text and flags are set or cleared, and the same value again is no change', () => {
-  const result = run(rec(), [{ field: 'title', mode: 'set', value: '  New   title ' }, { field: 'private', mode: 'set', value: true }, { field: 'city', mode: 'set', value: 'Paris' }])
+  const result = run(rec(), [{ field: 'title', mode: 'set', value: '  New   title ' }, { field: 'visibility', mode: 'set', value: 'private' }, { field: 'city', mode: 'set', value: 'Paris' }])
   assert.deepEqual(result.changes, [
     { field: 'title', before: 'T', after: 'New title' },
     { field: 'city', before: '', after: 'Paris' },
-    { field: 'private', before: false, after: true },
+    { field: 'visibility', before: 'public', after: 'private' },
   ])
   assert.equal(result.next.title, 'New title')
   assert.equal(run(rec(), [{ field: 'title', mode: 'set', value: 'T' }]).changes.length, 0)
   assert.deepEqual(run(rec(), [{ field: 'title', mode: 'set', value: null }]).changes, [{ field: 'title', before: 'T', after: '' }], 'null clears')
-  assert.deepEqual(run(rec({ private: true }), [{ field: 'private', mode: 'set', value: false }]).keys, ['private'])
+  assert.deepEqual(run(rec({ private: true }), [{ field: 'visibility', mode: 'set', value: 'public' }]).keys, ['visibility'])
 })
 
 test('edit rules: lists are added to, removed from and replaced, ignoring case, keeping order', () => {
@@ -67,6 +67,20 @@ test('edit rules: who a photo is shared with compares names, not spelling', () =
   assert.equal(run(rec(), [{ field: 'access', mode: 'set', value: ['MOCHI'] }], shared).changes.length, 0)
 })
 
+test('edit rules: visibility sets the flags the rules read, and favorite is its own switch', () => {
+  const unlisted = run(rec(), [{ field: 'visibility', mode: 'set', value: 'unlisted' }])
+  assert.deepEqual([unlisted.next.private, unlisted.next.unlisted], [false, true])
+  const priv = run(rec({ unlisted: true }), [{ field: 'visibility', mode: 'set', value: 'private' }])
+  assert.deepEqual([priv.next.private, priv.next.unlisted], [true, false], 'one visibility at a time')
+  assert.deepEqual(priv.changes, [{ field: 'visibility', before: 'unlisted', after: 'private' }])
+  assert.deepEqual(run(rec(), [{ field: 'visibility', mode: 'set', value: 'public' }]).changes, [], 'the same value again is no change')
+  const fav = run(rec(), [{ field: 'favorite', mode: 'set', value: true }])
+  assert.deepEqual([fav.keys, fav.next.favorite], [['favorite'], true])
+  assert.throws(() => validateOps([{ field: 'favorite', mode: 'set', value: 'yes' }]), (err) => err.code === 'bad_value')
+  assert.throws(() => validateOps([{ field: 'private', mode: 'set', value: true }]), (err) => err.code === 'unknown_field', 'the old switch is gone')
+  for (const word of ['Unlisted', 'FAVORITE']) assert.throws(() => validateOps([{ field: 'tags', mode: 'add', value: [word] }]), (err) => err.code === 'reserved_keyword')
+})
+
 test('edit rules: what is not allowed is refused before anything happens', () => {
   const refused = (ops, code) => assert.throws(() => validateOps(ops), (err) => err.status === 400 && err.code === code, JSON.stringify(ops))
   refused([], 'no_ops')
@@ -76,9 +90,9 @@ test('edit rules: what is not allowed is refused before anything happens', () =>
   refused([{ field: 'camera', mode: 'set', value: 'x' }], 'unknown_field')
   refused([{ field: '__proto__', mode: 'set', value: 'x' }], 'unknown_field')
   refused([{ field: 'title', mode: 'add', value: 'x' }], 'bad_mode')
-  refused([{ field: 'private', mode: 'remove', value: true }], 'bad_mode')
+  refused([{ field: 'visibility', mode: 'remove', value: 'private' }], 'bad_mode')
   refused([{ field: 'title', mode: 'set', value: 5 }], 'bad_value')
-  refused([{ field: 'private', mode: 'set', value: 'yes' }], 'bad_value')
+  refused([{ field: 'visibility', mode: 'set', value: 'yes' }], 'bad_value')
   refused([{ field: 'people', mode: 'add', value: 'Luna' }], 'bad_value')
   refused([{ field: 'people', mode: 'add', value: ['Luna', 5] }], 'bad_value')
   refused([{ field: 'title', mode: 'set', value: 'x'.repeat(201) }], 'too_long')
@@ -156,7 +170,7 @@ test('edit: three photos are changed, and only those three, safely and with one 
   const ctx = await boot()
   try {
     const before = Object.fromEntries(await Promise.all(['a', 'b', 'c', 'd'].map(async (n) => [n, await sha256(original(ctx, n))])))
-    const result = await edit(ctx, ['a', 'b', 'c'], [{ field: 'people', mode: 'add', value: ['Rooni'] }, { field: 'private', mode: 'set', value: true }])
+    const result = await edit(ctx, ['a', 'b', 'c'], [{ field: 'people', mode: 'add', value: ['Rooni'] }, { field: 'visibility', mode: 'set', value: 'private' }])
     assert.deepEqual(result.summary, { ok: 3, unchanged: 0, failed: 0 })
     assert.equal(result.dryRun, false)
 
@@ -210,10 +224,10 @@ test('edit: making a photo private hides it from everyone else at once, in the l
     const ids = async () => (await (await get(ctx, '/api/photos')).json()).photos.map((p) => p.id)
     assert.deepEqual(await ids(), ['a', 'b', 'd'])
     assert.equal((await get(ctx, '/img/b-480.webp')).status, 200)
-    await edit(ctx, ['b'], [{ field: 'private', mode: 'set', value: true }])
+    await edit(ctx, ['b'], [{ field: 'visibility', mode: 'set', value: 'private' }])
     assert.deepEqual(await ids(), ['a', 'd'])
     assert.equal((await get(ctx, '/img/b-480.webp')).status, 404)
-    await edit(ctx, ['b'], [{ field: 'private', mode: 'set', value: false }])
+    await edit(ctx, ['b'], [{ field: 'visibility', mode: 'set', value: 'public' }])
     assert.deepEqual(await ids(), ['a', 'b', 'd'])
   } finally {
     await ctx.close()
@@ -226,7 +240,7 @@ test('edit: who a photo is shared with is saved in access.json, with the old cop
     const { cookie } = await login(ctx, MOCHI)
     const visible = async () => (await (await get(ctx, '/api/photos', { cookie })).json()).photos.map((p) => p.id)
     await ctx.app.sync.run()
-    await edit(ctx, ['b', 'd'], [{ field: 'private', mode: 'set', value: true }, { field: 'access', mode: 'add', value: ['Mochi'] }])
+    await edit(ctx, ['b', 'd'], [{ field: 'visibility', mode: 'set', value: 'private' }, { field: 'access', mode: 'add', value: ['Mochi'] }])
     assert.deepEqual(await visible(), ['a', 'b', 'c', 'd'], 'Mochi is tagged in c and has access to b and d')
     const access = JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8'))
     assert.deepEqual(access, { b: ['Mochi'], d: ['Mochi'] })
@@ -357,7 +371,7 @@ test('edit: a change the file did not take is caught before anything is uploaded
   const ctx = await boot({ wrapMetadata: (m) => ({ ...m, write: (file, tags) => { const { Keywords, ...rest } = tags; return m.write(file, rest) } }) }) // drops the keyword list
   try {
     const before = await sha256(original(ctx, 'b'))
-    const result = await edit(ctx, ['b'], [{ field: 'private', mode: 'set', value: true }])
+    const result = await edit(ctx, ['b'], [{ field: 'visibility', mode: 'set', value: 'private' }])
     assert.deepEqual(result.results.map((r) => r.error), ['not_applied'])
     assert.equal(await sha256(original(ctx, 'b')), before)
     assert.equal(ctx.box.calls.some((c) => c.name === 'put'), false)
@@ -475,10 +489,19 @@ test('edit: signing in as admin is not needed for the pipeline itself, and the v
   try {
     const { cookie } = await login(ctx, ADMIN)
     assert.equal((await get(ctx, '/api/me', { cookie })).status, 200)
-    await edit(ctx, ['d'], [{ field: 'private', mode: 'set', value: true }])
+    await edit(ctx, ['d'], [{ field: 'visibility', mode: 'set', value: 'private' }])
     assert.deepEqual((await (await get(ctx, '/api/photos', { cookie })).json()).photos.map((p) => p.id), ['a', 'b', 'c', 'd'], 'admin still sees it')
     assert.deepEqual((await (await get(ctx, '/api/photos')).json()).photos.map((p) => p.id), ['a', 'b'])
   } finally {
     await ctx.close()
   }
+})
+
+test('edit rules: a photo that stops being public stops being a favorite', () => {
+  const fav = rec({ favorite: true })
+  const unlisted = run(fav, [{ field: 'visibility', mode: 'set', value: 'unlisted' }])
+  assert.deepEqual([unlisted.next.favorite, fieldsOf(unlisted)], [false, ['favorite', 'visibility']])
+  assert.equal(run(fav, [{ field: 'visibility', mode: 'set', value: 'private' }]).next.favorite, false)
+  assert.equal(run(rec({ visibility: 'private', private: true }), [{ field: 'favorite', mode: 'set', value: true }]).next.favorite, false, 'and cannot become one while it is private')
+  assert.equal(run(fav, [{ field: 'title', mode: 'set', value: 'x' }]).next.favorite, true, 'public photos keep it')
 })

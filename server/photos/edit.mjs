@@ -65,7 +65,7 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
   }
 
   const commit = (plan) => {
-    store.upsert({ ...plan.edited.after, size: plan.edited.size, stamp: null, sha: plan.edited.sha }) // stamp: the box's date, adopted by the next scan
+    store.upsert({ ...plan.edited.after, size: plan.edited.size, stamp: null, sha: plan.edited.sha, dh: plan.rec.dh }) // stamp: the box's date, adopted by the next scan
     plan.committed = true
   }
 

@@ -11,5 +11,5 @@ export const createStorage = (cfg) =>
 export function guardWrites(storage, allowed) {
   if (allowed) return storage
   const refuse = async () => { throw new StorageError('read_only') }
-  return { ...storage, put: refuse, writeText: refuse }
+  return { ...storage, put: refuse, writeText: refuse, move: refuse }
 }

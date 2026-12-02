@@ -5,7 +5,6 @@ import { ref } from 'vue'
 import * as api from './api.js'
 
 export const photos = ref([]) // newest first
-export const people = ref([]) // [{ name, count }], counted from those photos only
 export const viewer = ref(undefined) // undefined until we know, null when signed out, otherwise { name, admin }
 export const complete = ref(false) // are these all the photos the viewer may see? The home strip's few are not the whole library
 export const status = ref('idle') // idle, loading, ready (an answer came) or offline (the server did not answer and we have no full list)
@@ -14,17 +13,20 @@ export const problem = ref('') // the server's error code after a failed load
 let inflight = null // the request in progress, so two pages asking at once share it
 
 // limit: only the newest few (the home page strip); without it, all of them (the gallery).
+// favorite: the favorites first; when there are none the newest come instead (what the home page strip wants).
 // A full list already on screen stays while a newer answer is on its way, and stays if it never comes.
-export function load({ limit } = {}) {
-  const key = String(limit ?? 'all')
+export function load({ limit, favorite = false } = {}) {
+  const key = `${limit ?? 'all'}${favorite ? '-favorite' : ''}`
   if (inflight?.key === key) return inflight.promise
   if (!complete.value) status.value = 'loading'
-  const promise = api.photos(limit ? { limit } : {})
-    .then((answer) => {
+  const ask = (only) => api.photos({ ...(limit ? { limit } : {}), ...(only ? { favorite: 1 } : {}) })
+  const promise = ask(favorite)
+    .then(async (answer) => {
+      const only = favorite && answer.photos.length > 0
+      if (favorite && !only) answer = await ask(false)
       photos.value = answer.photos
-      people.value = answer.people
       viewer.value = answer.viewer
-      complete.value = answer.photos.length >= answer.total
+      complete.value = !only && answer.photos.length >= answer.total // favorites alone are never the whole library
       problem.value = ''
       status.value = 'ready'
     })

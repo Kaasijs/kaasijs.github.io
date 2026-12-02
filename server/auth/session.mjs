@@ -39,9 +39,10 @@ export function parseCookies(header = '') {
 export const cookie = (cfg, name, value, maxAge, path = '/') =>
   `${name}=${value}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${cfg.secure ? '; Secure' : ''}`
 
-// Who is asking: null when signed out, else { id, name, admin, keys } where keys are the registry people this Discord account is.
+// Who is asking: null when signed out, else { id, name, person, admin, keys }: person is the registry name of this Discord account
+// ('' when it is nobody we know) and keys are all the registry people it is.
 export function viewerFrom(req, cfg, registry) {
   const data = unseal(cfg.sessionSecret, parseCookies(req.headers.cookie).get('session'))
   if (!data || typeof data.id !== 'string') return null
-  return { id: data.id, name: String(data.name ?? ''), admin: cfg.adminIds.has(data.id), keys: registry.keysFor(data.id) }
+  return { id: data.id, name: String(data.name ?? ''), person: registry.personOf(data.id), admin: cfg.adminIds.has(data.id), keys: registry.keysFor(data.id) }
 }

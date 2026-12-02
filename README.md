@@ -15,7 +15,7 @@ Both processes run while developing: the site asks the server for every photo. N
 ## How it fits together
 
 ```
-browser ── https://<domain>        GitHub Pages: the site and the /edit page, no photos at all
+browser ── https://<domain>        GitHub Pages: the site and the /admin pages, no photos at all
    │  every request carries the login cookie
    ▼
 https://api.<domain> ── Cloudflare Tunnel ── home server: `npm run edit` (server/)
@@ -26,29 +26,35 @@ The photos never touch GitHub: the build refuses to ship if any end up in `dist/
 
 ## Photos
 
-The Storage Box holds `/photos/originals` (the JPGs, with their metadata inside), `/photos/web` (the WebP sizes the site loads) and `/photos/meta` (the index, the people registry, access lists and a `history/` of what was overwritten). The server never deletes anything on the box.
+The Storage Box holds `/photos/originals` (the JPGs, with their metadata inside), `/photos/web` (the WebP sizes the site loads) and `/photos/meta` (the index, the people registry, access lists and a `history/` of what was overwritten); duplicates you remove go to `/photos/trash`. The server never deletes anything on the box.
 
-**Adding photos:** copy JPGs into `/photos/originals` with any SFTP tool. The server finds them within `SYNC_MINUTES` (10 by default) or straight away with **rescan** in `/edit`, reads their metadata and makes the WebPs. Photo ids are the file names, so a replaced image needs a new file name.
+**Adding photos:** copy JPGs into `/photos/originals` with any SFTP tool. The server finds them within `SYNC_MINUTES` (10 by default) or straight away with **rescan** in `/admin/gallery`, reads their metadata and makes the WebPs. Photo ids are the file names, so a replaced image needs a new file name.
+
+**Uploading photos:** in `/admin/gallery` press **upload photos** (or drop JPEGs on the page). Each file is checked, marked **private** (so nobody sees it until you have looked at it), put in `/photos/originals` under a name that is free (`holiday.jpg` becomes `holiday-2.jpg` when taken, nothing is ever overwritten), confirmed on the box by its hash and added to the library with its WebPs. The new photos are selected afterwards, so one edit can make them public and fill in their details. JPEG only, 40 MB per photo, one at a time; the same file twice is refused. Needs `WRITE_TO_BOX=1`.
 
 **Who sees what**
 
-| | public photo | private photo |
-| --- | --- | --- |
-| anyone | yes | no, and its image answers 404 like a missing file |
-| signed in with Discord, tagged in the photo or given access | yes | yes, that photo (marked "private") |
-| admin (`ADMIN_DISCORD_IDS`) | yes | yes, and can edit everything |
+| | public photo | unlisted photo | private photo |
+| --- | --- | --- | --- |
+| anyone | yes | only with its link (`/gallery#photo-<id>`): it is in no list | no, and its image answers 404 like a missing file |
+| signed in with Discord, tagged in the photo or given access | yes | only with its link | yes, that photo (marked "private") |
+| admin (`ADMIN_DISCORD_IDS`) | yes | in the admin gallery, and with its link | yes, and can edit everything |
 
-A photo is private when it has the keyword `private` (set it in Lightroom or similar, or tick *private* in `/edit`); the word is never shown as a tag. For someone to recognise themselves in a photo, add them in `/edit` under **people** with their Discord user ID; their name in the photo's *people* then lets them in, and a photo's *access* field lets in others who are not in it.
+A photo's **visibility** is public, unlisted or private. It is stored as a keyword in the photo (`private` or `unlisted`; set it in Lightroom or similar, or in the editor) and the word is never shown as a tag; a file that says both is private. An unlisted photo appears in no list (gallery, home, people filter), not even for admins, but anyone who has its link can open it. A **favorite** (keyword `favorite`) is what the home page slideshow shows; with no favorites it shows the newest photos. For someone to recognise themselves in a photo, add them in `/admin/people` with their Discord user ID; their name in the photo's *people* then lets them in, and a photo's *access* field (shown for private photos) lets in others who are not in it.
 
-Profile pictures for the people filter go in `public/profiles/<name in lowercase>.webp` (or `.png`); restart `npm run dev` after adding one.
+Profile pictures go in `public/profiles/<name in lowercase>.webp`: they show in `/admin/people` and, for the person a signed-in Discord account is registered as, as the round picture in the navigation (its menu holds *sign out*; without a picture the first letter is shown).
 
 ## The editor
 
-`/edit` (admins only; the **edit** chip in the navigation takes you there). Click photos to select them, shift-click for a range, or *select all shown*; search and the person, private and incomplete filters narrow the list.
+The admin area (admins only; the **admin** chip in the navigation takes you there, **exit admin** brings you back): `/admin/gallery` edits and uploads photos, `/admin/people` is the people registry and `/admin/duplicates` finds the same photo more than once. `/edit` still works and goes to the gallery.
 
-- One photo selected: a form with every field. **save** writes it.
-- Several selected: add changes (field, *set*, *add* or *remove*, value), **preview changes** to see exactly what changes per photo, then **apply**. Changes go through in groups of 25 and the report lists anything that failed.
-- Fields: title, description (also the alt text), photographer, date taken, event, copyright, people, keywords, city, country, private, and access. Camera, lens and settings are read-only. People are suggested from the names found in the photos and in the registry.
+Click a photo to edit it. **Multi-select** is on while Shift is held, after pressing the *multi-select* button (a phone has no Shift key) and whenever two or more photos are selected; it ends when one is left. In multi-select clicks tick photos one by one, Shift-click ticks a run, and *select all shown* ticks everything loaded. Search and the visibility and incomplete filters narrow the list (search finds people by name too).
+
+- One form for one photo or many. Each field shows what the photos share, or a dash when they differ ("Title: -"). Only the fields you change are sent: a changed field is set on every selected photo; in a list (people, keywords) names you add are added to all and names you remove are removed from all, and a dimmed name (only some photos have it) can be clicked to give it to all.
+- One photo: **save** writes it. Several: **preview changes** shows what changes per photo, then **apply**. Changes go through in groups of 25 and the report lists anything that failed.
+- Fields: title, description (also the alt text), photographer, date taken, event, copyright, people, keywords, city, country, favorite, visibility (public, unlisted or private) and access (only for private photos). Favorite is a star: gold when on, and only available for public photos (making a photo unlisted or private switches it off). People mentioned in a photo can always view it, even when it is private (shown under *private*). Camera, lens and settings are read-only. People are suggested from the names found in the photos and in the registry.
+
+**Duplicates:** `/admin/duplicates` lists groups of photos that are the same file or look alike (resized, re-exported or edited copies), biggest file first. Every photo has a fingerprint (64 bits made from its small WebP, filled in during a scan; photos without one are still compared by file) and two photos with at most 6 differing bits and the same shape count as look-alikes. **move to trash** moves the original to `/photos/trash` on the box (nothing is deleted; move it back by hand and rescan to restore it) and takes the photo out of the library.
 
 Saving rewrites the XMP inside the original on the box. Before that the old file is kept in `DATA_DIR/backup` for 30 days, the result is read back and the upload is checked by hash. Nothing is written to the box unless `WRITE_TO_BOX=1`; without it the editor is read-only.
 
@@ -91,8 +97,8 @@ Public images are cached for 5 minutes, so a photo that just became private can 
 | `server/` | the photo server: sessions and Discord login, who may see what (`policy.mjs`), the Storage Box adapter, sync, the edit pipeline. Tests sit in `server/test/` |
 | `shared/fields.js` | the editable fields, used by the server and the editor |
 | `src/api.js`, `src/photoStore.js`, `src/usePhoto.js` | talking to the server, the shared list of photos and who is signed in, the photo dialog |
-| `src/pages/`, `src/router.js` | home (`/`), gallery (`/gallery`), editor (`/edit`, loaded on demand) |
-| `src/components/edit/` | the editor's pieces: picker, bulk bar, people tab |
+| `src/pages/`, `src/router.js` | home (`/`), gallery (`/gallery`), admin (`/admin/gallery` and `/admin/people`, loaded on demand) |
+| `src/components/edit/` | the editor's pieces: admin frame, picker, edit form (`BulkBar`), upload box, people tab |
 | `src/styles/base.css` | design tokens (colours, shadows, radius), shared `.chip` and `.card`, page transition |
 | `src/avatar.js`, `src/stage.js`, `src/components/AvatarViewer.vue` | the 3D avatar: materials, then lighting, outline and framing |
 | `public/assets/`, `public/profiles/` | fonts, logo, backgrounds, avatar model and textures, profile pictures |
@@ -118,6 +124,6 @@ kaasijs.github.io forwards to https://kaasijs.com, so keep Caddy pointing kaasij
 - **Logs and health:** `docker compose logs -f api`; `docker compose ps` shows the healthcheck. A failed Storage Box login is logged with a plain-words hint and shown in the editor.
 - **Change settings:** edit `/opt/website/.env`, then `docker compose up -d --force-recreate api`. A new `SESSION_SECRET` signs everyone out.
 - **Backups:** the box is the master copy. The `data` volume only holds the WebP cache, the index and edit backups (kept 30 days); losing it costs a rescan, not photos.
-- **New photos:** copy them into `/photos/originals` on the box; they appear within 10 minutes, or at once with *rescan* in `/edit`.
+- **New photos:** copy them into `/photos/originals` on the box; they appear within 10 minutes, or at once with *rescan* in `/admin/gallery`.
 - **Building the images yourself:** `docker build -f docker/api.Dockerfile -t ghcr.io/kaasijs/kaasijs-api .`, the same for web with `docker/web.Dockerfile`, then `docker push`. The site's api address is baked in from `.env.production` (override with `--build-arg VITE_API_URL=...`).
 - To try everything locally, `docker compose up -d --build` in the project folder uses `docker-compose.yml`.

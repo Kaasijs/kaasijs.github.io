@@ -113,9 +113,9 @@ test('list: every photo, private ones too, as the editor needs it', async () => 
   assert.equal(body.total, 6)
   assert.equal(body.next, null)
   const [first, , , granted] = body.items
-  assert.deepEqual(Object.keys(first).sort(), ['access', 'camera', 'city', 'copyright', 'country', 'description', 'event', 'file', 'h', 'id', 'large', 'lens', 'medium', 'people', 'photographer', 'private', 'settings', 'size', 'status', 'tags', 'taken', 'thumb', 'title', 'w'])
-  assert.deepEqual([first.title, first.city, first.country, first.private, first.access, first.status, first.file], ['Public one', 'Hamburg', 'Germany', false, [], 'ok', 'a-public.jpg'])
-  assert.deepEqual([granted.private, granted.access, granted.people], [true, ['Mochi'], ['Rooni']])
+  assert.deepEqual(Object.keys(first).sort(), ['access', 'camera', 'city', 'copyright', 'country', 'description', 'event', 'favorite', 'file', 'h', 'id', 'large', 'lens', 'medium', 'people', 'photographer', 'settings', 'size', 'status', 'tags', 'taken', 'thumb', 'title', 'visibility', 'w'])
+  assert.deepEqual([first.title, first.city, first.country, first.visibility, first.access, first.status, first.file], ['Public one', 'Hamburg', 'Germany', 'public', [], 'ok', 'a-public.jpg'])
+  assert.deepEqual([granted.visibility, granted.access, granted.people], ['private', ['Mochi'], ['Rooni']])
   assert.equal(first.thumb, `${ctx.url}/img/a-public-480.webp`)
 })
 
@@ -162,11 +162,11 @@ test('list: filters', async () => {
   assert.deepEqual(ids(await list('?q=2026-11')), ALL, 'the month')
   assert.deepEqual(ids(await list('?q=nothing-like-this')), [])
   assert.deepEqual(ids(await list('?person=mochi')), ['c-private-mochi'])
-  assert.deepEqual(ids(await list('?private=1')), ALL.filter((n) => n.includes('private')))
-  assert.deepEqual(ids(await list('?private=0')), ['a-public', 'f-public-nova'])
+  assert.deepEqual(ids(await list('?visibility=private')), ALL.filter((n) => n.includes('private')))
+  assert.deepEqual(ids(await list('?visibility=public')), ['a-public', 'f-public-nova'])
   assert.deepEqual(ids(await list('?incomplete=1')), ['e-private-nobody'], 'nobody is in it')
-  assert.deepEqual(ids(await list('?q=luna&private=1')), ['b-private-luna'])
-  const filtered = await list('?private=1&limit=2')
+  assert.deepEqual(ids(await list('?q=luna&visibility=private')), ['b-private-luna'])
+  const filtered = await list('?visibility=private&limit=2')
   assert.equal(filtered.total, 4, 'the total counts what matches, not what the page holds')
   assert.equal(filtered.items.length, 2)
   assert.equal((await list(`?q=${'x'.repeat(5000)}`)).total, 0, 'a long search is cut short, not an error')
@@ -185,19 +185,19 @@ test('PATCH: a dry run, then the real thing, for three photos', async () => {
   const c = await startApp({ photos: PHOTOS, people: PEOPLE, access: ACCESS, writeToBox: true })
   try {
     const cookie = (await login(c, ADMIN)).cookie
-    const body = { ids: ['a-public', 'b-private-luna', 'f-public-nova'], ops: [{ field: 'people', mode: 'add', value: ['Rooni'] }, { field: 'private', mode: 'set', value: true }] }
+    const body = { ids: ['a-public', 'b-private-luna', 'f-public-nova'], ops: [{ field: 'people', mode: 'add', value: ['Rooni'] }, { field: 'visibility', mode: 'set', value: 'private' }] }
 
     const preview = await json(await call(c, 'PATCH', '/api/admin/photos', { cookie, body: { ...body, dryRun: true } }))
     assert.equal(preview.dryRun, true)
     assert.deepEqual(preview.summary, { ok: 3, unchanged: 0, failed: 0 })
     assert.deepEqual(preview.results[1].changes, [{ field: 'people', before: ['Luna'], after: ['Luna', 'Rooni'] }], 'b is already private: only the person is new')
     assert.deepEqual(Object.keys(preview.results[0]).sort(), ['changes', 'id', 'status'], 'nothing internal leaks into the answer')
-    assert.equal((await (await call(c, 'GET', '/api/admin/photos?private=1', { cookie })).json()).total, 4, 'nothing happened yet')
+    assert.equal((await (await call(c, 'GET', '/api/admin/photos?visibility=private', { cookie })).json()).total, 4, 'nothing happened yet')
 
     const done = await json(await call(c, 'PATCH', '/api/admin/photos', { cookie, body }))
     assert.equal(done.dryRun, false)
     assert.deepEqual(done.summary, { ok: 3, unchanged: 0, failed: 0 })
-    const after = await (await call(c, 'GET', '/api/admin/photos?private=1', { cookie })).json()
+    const after = await (await call(c, 'GET', '/api/admin/photos?visibility=private', { cookie })).json()
     assert.equal(after.total, 6, 'a and f joined b, c, d and e: all six are private now')
   } finally {
     await c.close()

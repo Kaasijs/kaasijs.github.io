@@ -5,3 +5,10 @@ export default [
   { id: 'projects', label: 'projects', to: '/#projects' },
   { id: 'photos', label: 'photos', to: '/gallery' },
 ]
+
+// The navbar inside /admin: the ids are route names.
+export const adminLinks = [
+  { id: 'admin-gallery', label: 'gallery', to: '/admin/gallery' },
+  { id: 'admin-people', label: 'people', to: '/admin/people' },
+  { id: 'admin-duplicates', label: 'duplicates', to: '/admin/duplicates' },
+]

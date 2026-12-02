@@ -17,7 +17,11 @@
   --scrim: rgba(20, 8, 18, 0.7);
   --shadow: 4px 4px 0 rgba(58, 21, 48, 0.35);
   --text-shadow: 3px 3px 0 rgba(42, 18, 37, 0.5); /* dark and see-through, in both themes */
-  --heading-shadow: var(--text-shadow);
+  --danger: #e5383b; /* close buttons and other things that undo or remove */
+  --public: #5bcefa; /* the colour code of a photo: who may see it, and the favorite mark (see .vis below) */
+  --unlisted: #ffb703;
+  --private: #ff7aa2;
+  --favorite: #ffd23f;
   --radius: 20px;
   --radius-pill: 999px;
   --nav-space: 110px; /* what a page leaves empty at its top for the navigation (see the phone override below) */
@@ -40,9 +44,9 @@
   color-scheme: dark;
 }
 
-/* on a phone the navigation wraps onto two rows (see Navbar.vue) */
+/* on a phone the navigation is one row with a menu button (see Navbar.vue) */
 @media (max-width: 640px) {
-  :root { --nav-space: 134px; }
+  :root { --nav-space: 96px; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -73,8 +77,6 @@ body::before {
 }
 
 h1, h2, h3 { margin: 0; line-height: 1.1; }
-h1, h2 { text-shadow: var(--heading-shadow); } /* display titles carry the hard shadow; small text stays clean so it can be read */
-.card h2, .card h3, .sheet h2 { text-shadow: none; }
 a { color: inherit; text-decoration: none; }
 img { display: block; max-width: 100%; }
 button, input { font: inherit; color: inherit; }
@@ -98,6 +100,13 @@ button { border: 0; cursor: pointer; }
 .card { border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
 .chip, .card { transition: transform 0.3s var(--ease), background 0.2s; }
 .chip:hover, .card:hover { transform: translateY(-4px) rotate(-1.5deg); }
+
+/* The visibility and favorite marks, in the same colours on the gallery cards, in the editor and in the photo popup. */
+.vis { display: inline-block; padding: 0 10px; border-radius: var(--radius-pill); background: var(--mark); color: var(--outline); font-size: 1.05rem; font-weight: 400; line-height: 1.6; }
+.vis.public { --mark: var(--public); }
+.vis.unlisted { --mark: var(--unlisted); }
+.vis.private { --mark: var(--private); }
+.vis.favorite { --mark: var(--favorite); }
 
 /* scroll-in reveal (see v-reveal in main.js) */
 .reveal { opacity: 0; transform: translateY(40px); transition: opacity 0.7s, transform 0.7s var(--ease); }

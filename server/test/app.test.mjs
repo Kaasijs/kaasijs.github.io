@@ -68,7 +68,7 @@ test('a person in a private photo sees it, and only the ones they are in', async
   const body = await list(cookies.luna)
   assert.deepEqual(ids(body), ['a-public', 'b-private-luna'], 'newest first')
   assert.deepEqual(body.photos.map((p) => p.private), [undefined, true])
-  assert.deepEqual(body.viewer, { name: 'luna', admin: false })
+  assert.deepEqual(body.viewer, { name: 'luna', person: 'Luna', admin: false })
   assert.deepEqual(body.people, [{ name: 'Luna', count: 2 }])
 })
 
@@ -81,7 +81,7 @@ test('explicit access works like being tagged', async () => {
 test('anyone can sign in, but being signed in alone shows nothing private', async () => {
   const body = await list(cookies.stranger)
   assert.deepEqual(ids(body), ['a-public'])
-  assert.deepEqual(body.viewer, { name: 'stranger', admin: false })
+  assert.deepEqual(body.viewer, { name: 'stranger', person: '', admin: false })
 })
 
 test('admins see everything', async () => {
@@ -168,8 +168,8 @@ test('a private photo, a photo that does not exist and a malformed name all get 
 test('/api/me', async () => {
   const me = async (cookie) => (await get(ctx, '/api/me', { cookie })).json()
   assert.deepEqual(await me(), { signedIn: false })
-  assert.deepEqual(await me(cookies.luna), { signedIn: true, name: 'luna', admin: false })
-  assert.deepEqual(await me(cookies.admin), { signedIn: true, name: 'admin', admin: true })
+  assert.deepEqual(await me(cookies.luna), { signedIn: true, name: 'luna', person: 'Luna', admin: false })
+  assert.deepEqual(await me(cookies.admin), { signedIn: true, name: 'admin', person: '', admin: true })
   assert.equal((await get(ctx, '/api/me')).headers.get('cache-control'), 'no-store')
 })
 

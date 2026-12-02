@@ -3,6 +3,7 @@
 import { HttpError } from '../errors.mjs'
 import { appendVary } from '../http.mjs'
 import { cleanText } from '../photos/fields.mjs'
+import { findDuplicates } from '../photos/duplicates.mjs'
 import { filterPhotos, pageOf } from '../photos/search.mjs'
 import { adminRecord } from '../photos/views.mjs'
 import { knownPeople } from '../people.mjs'
@@ -16,7 +17,7 @@ const objectOf = (body) => {
   return body
 }
 
-export function adminRoutes({ route, json, readJson, guardMutation }, { cfg, store, registry, editor, sync, queue }) {
+export function adminRoutes({ route, json, readJson, guardMutation, guardUpload }, { cfg, store, registry, editor, sync, queue, trash, uploader }) {
   const syncStatus = () => {
     const { errors, skipped, ...rest } = sync.status
     return { ...rest, errors: errors.length, skipped: skipped.length, problems: [...errors.slice(0, 50), ...skipped.slice(0, 50)], queued: queue.size }
@@ -26,17 +27,17 @@ export function adminRoutes({ route, json, readJson, guardMutation }, { cfg, sto
     return entry
   }
 
-  // GET /api/admin/photos?limit=60&cursor=...&q=...&person=...&private=1|0&incomplete=1 -> { items, next, total }
+  // GET /api/admin/photos?limit=60&cursor=...&q=...&person=...&visibility=public|unlisted|private&incomplete=1 -> { items, next, total }
   route('GET', '/api/admin/photos', (ctx) => {
     needAdmin(ctx)
     const { searchParams } = ctx.url
     const asked = Number.parseInt(searchParams.get('limit') ?? '', 10)
     const limit = asked >= 1 ? Math.min(asked, 200) : 60
-    const flag = searchParams.get('private')
+    const visibility = searchParams.get('visibility') ?? ''
     const matches = filterPhotos(store.all(), {
       q: (searchParams.get('q') ?? '').slice(0, 100),
       person: (searchParams.get('person') ?? '').slice(0, 100),
-      priv: flag === '1' ? true : flag === '0' ? false : null,
+      visibility: ['public', 'unlisted', 'private'].includes(visibility) ? visibility : '',
       incomplete: searchParams.get('incomplete') === '1',
     })
     const { items, next } = pageOf(matches, { limit, cursor: searchParams.get('cursor') })
@@ -48,6 +49,28 @@ export function adminRoutes({ route, json, readJson, guardMutation }, { cfg, sto
   route('PATCH', '/api/admin/photos', async (ctx) => {
     guardMutation(ctx)
     json(ctx.res, 200, await editor.edit(objectOf(await readJson(ctx.req))))
+  })
+
+  // GET /api/admin/duplicates -> { groups: [{ kind: 'same' | 'similar', items: [photo] }], pending }: pending is how many photos have no
+  // fingerprint yet, so are not compared by look (they still are by file)
+  route('GET', '/api/admin/duplicates', (ctx) => {
+    needAdmin(ctx)
+    const groups = findDuplicates(store.all()).map(({ kind, ids }) => ({ kind, items: ids.map((id) => adminRecord(store.get(id), cfg.baseUrl, registry.accessNamesOf(id))) }))
+    appendVary(ctx.res, 'Cookie')
+    json(ctx.res, 200, { groups, pending: sync.pendingFingerprints() })
+  })
+
+  // POST /api/admin/trash { ids } -> { results }: moves the originals to /photos/trash on the box and drops the photos from the library
+  route('POST', '/api/admin/trash', async (ctx) => {
+    guardMutation(ctx)
+    json(ctx.res, 200, await trash.run(objectOf(await readJson(ctx.req))))
+  })
+
+  // POST /api/admin/upload?name=IMG_1.jpg, body = the JPEG -> { photo, similar }: added private, under a free name
+  route('POST', '/api/admin/upload', async (ctx) => {
+    guardUpload(ctx)
+    const { photo, similar } = await uploader.add(ctx.req, ctx.url.searchParams.get('name') ?? '')
+    json(ctx.res, 200, { photo: adminRecord(photo, cfg.baseUrl, registry.accessNamesOf(photo.id)), similar })
   })
 
   route('GET', '/api/admin/people', (ctx) => {

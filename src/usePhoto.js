@@ -1,18 +1,28 @@
-import { computed, toValue, watch } from 'vue'
+import { computed, ref, toValue, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import * as api from './api.js'
 
 // The open photo lives in the URL (#photo-<id>), so photo links can be shared and the Back button closes it.
 // photos: an array, a ref or a getter, because the list arrives from the server after the page is already up.
+// A photo that is in no list (an unlisted one) is asked for by its id, so its link still opens it.
 export default function usePhoto(photos) {
   const route = useRoute()
   const router = useRouter()
   let pushed = false // did we add the history entry that is showing the photo?
 
-  const open = computed(() => {
-    const id = decodeURIComponent(route.hash).match(/^#photo-(.+)$/)?.[1]
-    return toValue(photos).find((p) => p.id === id) ?? null
+  const id = computed(() => decodeURIComponent(route.hash).match(/^#photo-(.+)$/)?.[1])
+  const fetched = ref(null) // the one photo asked for by its link
+  const asked = new Set()
+  const open = computed(() => toValue(photos).find((p) => p.id === id.value) ?? (fetched.value?.id === id.value ? fetched.value : null))
+
+  watchEffect(() => {
+    if (!id.value) pushed = false
+    else if (!open.value && !asked.has(id.value)) {
+      const wanted = id.value
+      asked.add(wanted)
+      api.photo(wanted).then((answer) => { fetched.value = answer.photo }, () => {}) // not there, or not for this visitor: nothing opens
+    }
   })
-  watch(open, (photo) => { if (!photo) pushed = false })
 
   return {
     open,

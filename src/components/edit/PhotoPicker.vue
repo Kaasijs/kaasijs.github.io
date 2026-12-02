@@ -1,6 +1,7 @@
 <script setup>
-// The photos to choose from: filters, then a grid you can tick. Shift-click ticks a whole run. Cards that cannot be edited (the file
-// is missing or unreadable) say so and cannot be ticked. The page keeps loading as you ask for more.
+// The photos to choose from: filters, then a grid. A click picks one photo; in multi-select (Shift held, or the button, which is what a
+// phone uses) clicks tick photos one by one and Shift-click ticks a whole run. Cards that cannot be edited (the file is missing or
+// unreadable) say so and cannot be picked. The page keeps loading as you ask for more.
 const filters = defineModel('filters', { type: Object, required: true })
 defineProps({
   items: { type: Array, required: true },
@@ -9,28 +10,26 @@ defineProps({
   hasMore: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
-  people: { type: Array, default: () => [] }, // names, for the "photos of" filter
+  multi: { type: Boolean, default: false },
 })
-const emit = defineEmits(['toggle', 'select-shown', 'clear', 'more'])
+const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'more'])
 </script>
 
 <template>
   <div class="filters" role="search">
     <input v-model="filters.q" type="search" placeholder="search title, people, place, keyword…" aria-label="Search photos" />
-    <select v-model="filters.person" aria-label="Photos of">
-      <option value="">everyone</option>
-      <option v-for="name in people" :key="name" :value="name">{{ name }}</option>
-    </select>
-    <select v-model="filters.private" aria-label="Private or public">
-      <option value="">private and public</option>
-      <option value="1">private only</option>
-      <option value="0">public only</option>
+    <select v-model="filters.visibility" aria-label="Visibility">
+      <option value="">any visibility</option>
+      <option value="public">public</option>
+      <option value="unlisted">unlisted</option>
+      <option value="private">private</option>
     </select>
     <label class="check"><input v-model="filters.incomplete" type="checkbox" /> missing a title, date or people</label>
   </div>
 
   <div class="status">
     <span aria-live="polite">{{ items.length }} of {{ total }} shown, {{ selected.size }} selected</span>
+    <button class="chip" :class="{ on: multi }" type="button" :aria-pressed="multi" @click="emit('toggle-multi')">multi-select</button>
     <button class="chip" type="button" @click="emit('select-shown')">select all shown</button>
     <button v-if="selected.size" class="chip" type="button" @click="emit('clear')">clear selection</button>
   </div>
@@ -38,7 +37,7 @@ const emit = defineEmits(['toggle', 'select-shown', 'clear', 'more'])
   <p v-if="error" class="problem" role="alert">could not load the photos ({{ error }})</p>
   <p v-else-if="!loading && !items.length" class="empty">no photos match.</p>
 
-  <div class="grid">
+  <div class="grid" :class="{ multi }">
     <label v-for="photo in items" :key="photo.id" class="card pick" :class="{ on: selected.has(photo.id), off: photo.status !== 'ok' }">
       <input
         type="checkbox"
@@ -50,9 +49,10 @@ const emit = defineEmits(['toggle', 'select-shown', 'clear', 'more'])
       <span class="box" aria-hidden="true">✓</span>
       <img :src="photo.thumb" alt="" loading="lazy" decoding="async" />
       <span class="name">{{ photo.title || photo.id }}</span>
-      <span v-if="photo.private || photo.status !== 'ok'" class="badges">
-        <b v-if="photo.private">private</b>
-        <b v-if="photo.status !== 'ok'">{{ photo.status }}</b>
+      <span class="badges">
+        <b v-if="photo.favorite" class="vis favorite" title="favorite">★</b>
+        <b v-if="photo.visibility !== 'public'" class="vis" :class="photo.visibility">{{ photo.visibility }}</b>
+        <b v-if="photo.status !== 'ok'" class="vis gone">{{ photo.status }}</b>
       </span>
     </label>
   </div>
@@ -69,15 +69,17 @@ const emit = defineEmits(['toggle', 'select-shown', 'clear', 'more'])
 
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; color: var(--ink-soft); }
 .status .chip { box-shadow: var(--shadow); background: var(--surface); color: var(--ink); }
-.problem { color: #ff6b81; }
+.status .chip.on { background: var(--ink); color: var(--bg); }
+.problem { color: var(--danger); }
 .empty { color: var(--ink-soft); font-size: 1.6rem; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
 /* a calmer hover than the rest of the site: this is a tool, and the cards sit close together */
 .pick { position: relative; display: block; overflow: hidden; cursor: pointer; }
 .pick:hover { transform: translateY(-2px); }
+.grid:not(.multi) .box { display: none; } /* one photo at a time: the outline alone shows the pick; ticks only appear in multi-select */
 .pick input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.pick input:focus-visible ~ .box { outline: 3px solid var(--blue); outline-offset: 2px; }
+.pick:has(input:focus-visible) { box-shadow: 0 0 0 3px var(--ink); } /* where the keyboard is */
 .pick img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; background: var(--pink-soft); }
 .name { display: block; padding: 8px 12px; overflow: hidden; font-size: 1.3rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .box { position: absolute; top: 10px; left: 10px; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--surface); color: transparent; box-shadow: 2px 2px 0 var(--outline); font-size: 1.8rem; line-height: 1; }
@@ -86,7 +88,7 @@ const emit = defineEmits(['toggle', 'select-shown', 'clear', 'more'])
 .off img { opacity: 0.35; }
 .off { cursor: not-allowed; }
 .badges { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; }
-.badges b { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--outline); color: #fff; font-size: 1.05rem; font-weight: 400; }
+.badges .gone { --mark: var(--outline); color: #fff; }
 
 .more { margin: 28px auto 0; box-shadow: var(--shadow); background: var(--surface); color: var(--ink); }
 

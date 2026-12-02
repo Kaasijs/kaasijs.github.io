@@ -1,11 +1,12 @@
 // Errors that know which HTTP status and error code they become. The message is only ever the code: exec and network errors
 // can name the host, the user or the key path, so they are never passed on.
 export class HttpError extends Error {
-  constructor(status, code, headers) {
+  constructor(status, code, headers, detail) {
     super(code)
     this.status = status
     this.code = code
     this.headers = headers
+    this.detail = detail // extra facts for the answer's body, like { of: 'IMG_0001' }
   }
 }
 

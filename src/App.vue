@@ -9,5 +9,5 @@ import Navbar from './components/Navbar.vue'
 </template>
 
 <style>
-.site-nav { position: absolute; inset: 0 0 auto; z-index: 10; view-transition-name: nav; }
+.site-nav { position: fixed; inset: 0 0 auto; z-index: 10; view-transition-name: nav; }
 </style>

@@ -7,7 +7,11 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: Home, meta: { title: 'Kaasijs' } },
     { path: '/gallery', name: 'photos', component: () => import('./pages/Gallery.vue'), meta: { title: 'Photos · Kaasijs' } },
-    { path: '/edit', name: 'edit', component: () => import('./pages/Edit.vue'), meta: { title: 'Edit · Kaasijs' } }, // the admin editor, loaded only when opened
+    // the admin pages are loaded only when opened
+    { path: '/admin/gallery', name: 'admin-gallery', component: () => import('./pages/admin/Gallery.vue'), meta: { title: 'Gallery · Admin' } },
+    { path: '/admin/people', name: 'admin-people', component: () => import('./pages/admin/People.vue'), meta: { title: 'People · Admin' } },
+    { path: '/admin/duplicates', name: 'admin-duplicates', component: () => import('./pages/admin/Duplicates.vue'), meta: { title: 'Duplicates · Admin' } },
+    { path: '/edit', redirect: '/admin/gallery' }, // where the editor used to be
     { path: '/:rest(.*)*', redirect: '/' },
   ],
   scrollBehavior(to, from, saved) {

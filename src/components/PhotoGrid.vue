@@ -36,7 +36,10 @@ const monthName = (key, long) => {
           <button v-for="p in month.items" :key="p.id" type="button" class="card photo" @click="emit('open', p)">
             <img :src="p.thumb" :srcset="`${p.thumb} 480w, ${p.medium} 1200w`" sizes="(max-width: 700px) 50vw, 320px" alt="" loading="lazy" decoding="async" />
             <span>{{ p.title }}</span>
-            <b v-if="p.private" class="lock">private</b>
+            <span v-if="p.private || p.favorite" class="marks">
+              <b v-if="p.favorite" class="vis favorite" title="favorite">★</b>
+              <b v-if="p.private" class="vis private">private</b>
+            </span>
           </button>
         </div>
       </section>
@@ -64,8 +67,8 @@ const monthName = (key, long) => {
 .photo { position: relative; padding: 0; overflow: hidden; text-align: left; }
 .photo img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; }
 .photo span { display: block; padding: 10px 14px; font-size: 1.5rem; font-weight: 700; }
-/* only people who may see a private photo ever get to see this label */
-.lock { position: absolute; top: 10px; right: 10px; padding: 1px 10px; border-radius: var(--radius-pill); background: var(--outline); color: #fff; font-size: 1.1rem; font-weight: 400; }
+/* only people who may see a private photo ever get to see its label */
+.photo .marks { position: absolute; top: 10px; right: 10px; display: flex; gap: 4px; padding: 0; }
 
 .rail { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 14px; max-height: 90vh; padding-left: 16px; overflow-y: auto; border-left: 2px solid var(--line); font-size: 1.3rem; }
 .year b { display: block; margin-bottom: 4px; font-size: 1.5rem; }

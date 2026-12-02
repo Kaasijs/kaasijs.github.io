@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileToId, isJpeg, isSafe, SIZES, webName } from '../ids.mjs'
 import { dimsOf, makeWebps } from './derive.mjs'
 import { recordFromTags } from './fields.mjs'
+import { dhash } from './fingerprint.mjs'
 import { sha256 } from './hash.mjs'
 
 const ORIGINALS = '/photos/originals'
@@ -14,14 +15,17 @@ const WEB = '/photos/web'
 const BATCH = 20 // photos downloaded and read per queue job
 const BOX_SAVE_EVERY = 10 // batches between copies of the index to the box, so an interrupted first run resumes
 
-export function createSync({ storage, store, metadata, queue, dataDir, writeToBox, log = () => {} }) {
+export function createSync({ storage, store, metadata, queue, images, dataDir, writeToBox, log = () => {} }) {
   let running = null
   let status = { state: 'idle', startedAt: null, finishedAt: null, total: 0, done: 0, skipped: [], errors: [] }
   const webDir = path.join(dataDir, 'web')
 
   // The WebPs are made here only when the box lacks them (or writes are off and the local copy is all there is).
   async function ingestOne(row, id, dir, onBox) {
-    const file = path.join(dir, row.name)
+    return ingestFile(path.join(dir, row.name), row, id, onBox)
+  }
+
+  async function ingestFile(file, row, id, onBox) {
     const tags = await metadata.read(file)
     const sha = await sha256(file)
     const prev = store.get(id)
@@ -33,7 +37,27 @@ export function createSync({ storage, store, metadata, queue, dataDir, writeToBo
       if (writeToBox) await storage.put(SIZES.map((w) => ({ local: path.join(webDir, webName(id, w)), remote: `${WEB}/${webName(id, w)}` })))
     }
     dims ??= await dimsOf(file)
-    store.upsert(recordFromTags(tags, { id, file: row.name, size: row.size, stamp: row.stamp, sha, ...dims }))
+    const dh = await dhash(path.join(webDir, webName(id, 480))).catch(() => prev?.dh ?? '') // from the small WebP; made later when it is not on disk
+    store.upsert({ ...recordFromTags(tags, { id, file: row.name, size: row.size, stamp: row.stamp, sha, ...dims }), dh })
+  }
+
+  // Makes the fingerprint of every readable photo that has none yet, from its small WebP (fetched from the box when we do not have
+  // it). The originals are never read for this. Stops quietly when the box cannot be reached; the next run goes on.
+  async function fingerprintMissing() {
+    let made = 0
+    try {
+      for (const rec of store.all()) {
+        if (rec.status !== 'ok' || rec.dh) continue
+        const thumb = await images.get(rec.id, 480)
+        if (!thumb) continue
+        const current = store.get(rec.id)
+        if (current?.status === 'ok' && !current.dh) { store.upsert({ ...current, dh: await dhash(thumb.path) }); made++ }
+      }
+    } catch { /* an unreachable box or an unreadable picture: left for the next run */ }
+    if (made) {
+      await store.saveLocal().catch(() => {})
+      if (writeToBox) await store.saveBox().catch(() => {})
+    }
   }
 
   async function ingest(rows, onBox) {
@@ -119,8 +143,12 @@ export function createSync({ storage, store, metadata, queue, dataDir, writeToBo
     run({ full = false } = {}) {
       running ??= runOnce(full)
         .catch((err) => offline(err, status.errors))
+        .then(fingerprintMissing)
         .finally(() => { running = null })
       return running
     },
+    // a photo that is already on the box and in a local file (an upload): the same reading as for a scanned one, with no download
+    ingestLocal: (file, row, id) => ingestFile(file, row, id, new Set()),
+    pendingFingerprints: () => store.all().filter((rec) => rec.status === 'ok' && !rec.dh).length,
   }
 }

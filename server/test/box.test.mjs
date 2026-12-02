@@ -81,7 +81,7 @@ test('box: the adapter can list, read, copy, hash and overwrite, and has no way 
   const tmp = await tmpdir()
   t.after(() => cleanup(tmp))
   const storage = createBoxStorage(BOX, { exec: fakeBox().exec, tmpDir: tmp })
-  assert.deepEqual(Object.keys(storage).sort(), ['get', 'hashes', 'put', 'readText', 'stat', 'writeText'])
+  assert.deepEqual(Object.keys(storage).sort(), ['get', 'hashes', 'move', 'put', 'readText', 'stat', 'writeText'])
 })
 
 test('box: stat asks for stable time stamps, and a missing folder is null rather than an error', async (t) => {

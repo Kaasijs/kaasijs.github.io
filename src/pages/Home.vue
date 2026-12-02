@@ -16,10 +16,10 @@ const AvatarViewer = defineAsyncComponent({
   delay: 0,
 })
 
-// The newest photos play along the top. They arrive from the photo server after the page is up; until they do, or when the server
-// cannot be reached, the hero is just the avatar and the intro.
+// The favorite photos (or the newest ones when none is marked) play along the top. They arrive from the photo server after the page
+// is up; until they do, or when the server cannot be reached, the hero is just the avatar and the intro.
 const recent = computed(() => photos.value.slice(0, 10))
-load({ limit: 10 })
+load({ limit: 10, favorite: true })
 
 const { open, show, close } = usePhoto(recent)
 </script>
@@ -87,10 +87,12 @@ const { open, show, close } = usePhoto(recent)
 @keyframes appear { from { opacity: 0; } }
 
 @media (max-width: 760px) {
-  .hero { flex-direction: column; justify-content: flex-end; padding-top: 60px; }
-  .hero-avatar { --avatar-x: 0.5; --avatar-crop: 0.3; position: relative; flex: none; width: 100%; height: 44svh; /* leaves room for the chips above the fold */ mask-image: linear-gradient(#000 85%, transparent); }
-  .intro { padding-bottom: 28px; }
+  /* the avatar fills the hero as on a desktop; the logo, text and chips sit centred on top of it, low enough to leave the face free */
+  .hero { justify-content: center; align-items: flex-end; }
+  .hero-avatar { --avatar-x: 0.5; --avatar-crop: 0.3; }
+  .intro { display: grid; justify-items: center; padding-bottom: 28px; text-align: center; }
   .logo { width: min(420px, 80vw); }
   .intro p { font-size: 1.35rem; }
+  .chips { justify-content: center; }
 }
 </style>

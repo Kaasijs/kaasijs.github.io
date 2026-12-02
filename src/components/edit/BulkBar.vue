@@ -1,11 +1,13 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { FIELDS, modesOf } from '../../../shared/fields.js'
+import { FIELDS } from '../../../shared/fields.js'
 import * as api from '../../api.js'
 import FieldInput from './FieldInput.vue'
 
-// Edits the selected photos. One photo: a form with its current values, and only what you change is saved. Several photos: rows of
-// "field, how, value" that you preview first (nothing is touched) and then apply, in chunks, with a report per photo.
+// Edits the selected photos with one form, whether it is one photo or many. Every field shows the value the photos share, or a dash
+// when they differ. Only what you change is sent: a field you edit is set on every selected photo, and a list (people, keywords) gets
+// the names you added and loses the names you removed. One photo is saved at once; several are previewed first (nothing is touched)
+// and then applied, in chunks, with a report per photo.
 const props = defineProps({
   ids: { type: Array, required: true },
   records: { type: Map, required: true },
@@ -15,7 +17,6 @@ const emit = defineEmits(['applied', 'clear'])
 
 const CHUNK = 25 // photos per request: the most the server takes at once
 const SHOWN = 50 // preview lines shown
-const MODES = { set: 'set to', add: 'add', remove: 'remove' }
 const WHY = {
   stale: 'changed on the box since the last scan: press rescan, then try again',
   original_missing: 'the original is gone from the box',
@@ -36,7 +37,7 @@ const WHY = {
   forbidden: 'only admins can edit',
   forbidden_origin: 'this page is not allowed to change photos',
   invalid_date: 'that date does not exist',
-  reserved_keyword: '"private" is the private switch, not a keyword',
+  reserved_keyword: '"private", "unlisted" and "favorite" are switches, not keywords',
   too_long: 'a value is too long',
   too_many: 'there are too many items',
   storage_unreachable: 'the Storage Box cannot be reached',
@@ -46,35 +47,73 @@ const byKey = new Map(FIELDS.map((field) => [field.key, field]))
 const labelOf = (key) => byKey.get(key)?.label ?? key
 const show = (value) => (Array.isArray(value) ? value.join(', ') : typeof value === 'boolean' ? (value ? 'yes' : 'no') : value) || '—'
 const full = (value) => (typeof value === 'string' && value.length === 16 ? `${value}:00` : value) // a time input leaves 00 seconds off
-const same = (field, a, b) => (field.type === 'list' ? JSON.stringify(a) === JSON.stringify(b) : field.type === 'date' ? full(a) === full(b) : a === b)
+const lower = (word) => word.toLowerCase()
 const titleOf = (id) => props.records.get(id)?.title || id
 
 const single = computed(() => props.ids.length === 1)
 const record = computed(() => (single.value ? props.records.get(props.ids[0]) : null))
 
-// ---- one photo: the form, and what differs from the photo is what gets sent -------------------------------------------------------
+// ---- what the selected photos have now: the shared value, or "mixed" ------------------------------------------------------------
+const initial = computed(() => {
+  const photos = props.ids.map((id) => props.records.get(id)).filter(Boolean)
+  const values = {}, mixed = {}, lists = {}
+  for (const field of FIELDS) {
+    if (field.type === 'list') {
+      const seen = new Map() // lower case name -> { name, photos that have it }
+      for (const photo of photos) for (const name of photo[field.key] ?? []) {
+        const entry = seen.get(lower(name)) ?? { name, count: 0 }
+        entry.count++
+        seen.set(lower(name), entry)
+      }
+      const entries = [...seen.values()]
+      lists[field.key] = { all: entries.map((e) => e.name), some: entries.filter((e) => e.count < photos.length).map((e) => e.name) }
+    } else {
+      const first = photos[0]?.[field.key]
+      mixed[field.key] = photos.some((photo) => photo[field.key] !== first)
+      values[field.key] = mixed[field.key] ? (field.type === 'bool' || field.type === 'enum' ? null : '') : first
+    }
+  }
+  return { values, mixed, lists }
+})
+
+// ---- the form: starts as the photos are, and what you change becomes the changes to send ------------------------------------------
 const form = reactive({})
-const fillForm = () => { if (record.value) for (const field of FIELDS) form[field.key] = Array.isArray(record.value[field.key]) ? [...record.value[field.key]] : record.value[field.key] }
-watch(record, fillForm, { immediate: true })
-const formOps = computed(() => (record.value
-  ? FIELDS.filter((field) => !same(field, form[field.key], record.value[field.key])).map((field) => ({ field: field.key, mode: 'set', value: field.type === 'date' ? full(form[field.key]) : form[field.key] }))
-  : []))
-
-// ---- several photos: rows ---------------------------------------------------------------------------------------------------------
-let counter = 0
-const blank = (field) => (field.type === 'list' ? [] : field.type === 'bool' ? true : '')
-const newRow = () => ({ id: ++counter, field: 'people', mode: 'add', value: [] })
-const rows = ref([newRow()])
-function chooseField(row) {
-  const field = byKey.get(row.field)
-  row.mode = field.type === 'list' ? 'add' : 'set'
-  row.value = blank(field)
+const some = reactive({}) // per list: the names only some photos have, until you click one to give it to all
+const edited = reactive(new Set()) // the single-value fields you touched (a mixed one has no value to compare with)
+function fill() {
+  edited.clear()
+  for (const field of FIELDS) {
+    const list = initial.value.lists[field.key]
+    form[field.key] = list ? [...list.all] : initial.value.values[field.key]
+    if (list) some[field.key] = [...list.some]
+  }
 }
-const rowOps = computed(() => rows.value
-  .filter((row) => byKey.get(row.field).type !== 'list' || row.mode === 'set' || row.value.length) // adding or removing nothing is not a change
-  .map((row) => ({ field: row.field, mode: row.mode, value: byKey.get(row.field).type === 'date' ? full(row.value) : row.value })))
+watch(initial, fill, { immediate: true })
+const edit = (field, value) => { form[field.key] = value; edited.add(field.key) } // a photo made unlisted or private stops being a favorite: the server does that (the preview shows it)
+const mixed = (field) => initial.value.mixed[field.key] && !edited.has(field.key)
+// the sharing list only matters for private photos, and only public photos can be favorites
+const fields = computed(() => FIELDS.filter((field) => (field.key !== 'access' || form.visibility === 'private') && (field.key !== 'favorite' || form.visibility === 'public')))
 
-const ops = computed(() => (single.value ? formOps.value : rowOps.value))
+function listOps(field) {
+  const { all, some: onlySome } = initial.value.lists[field.key]
+  const now = new Set(form[field.key].map(lower))
+  const wasSome = new Set(onlySome.map(lower))
+  const stillSome = new Set(some[field.key].map(lower))
+  const was = new Set(all.map(lower))
+  const added = form[field.key].filter((name) => !was.has(lower(name)) || (wasSome.has(lower(name)) && !stillSome.has(lower(name))))
+  const removed = all.filter((name) => !now.has(lower(name)))
+  return [
+    ...(added.length ? [{ field: field.key, mode: 'add', value: added }] : []),
+    ...(removed.length ? [{ field: field.key, mode: 'remove', value: removed }] : []),
+  ]
+}
+const ops = computed(() => fields.value.flatMap((field) => {
+  if (field.type === 'list') return listOps(field)
+  const value = form[field.key]
+  if (!edited.has(field.key) || value === null) return []
+  if (!initial.value.mixed[field.key] && (field.type === 'date' ? full(value) === full(initial.value.values[field.key]) : value === initial.value.values[field.key])) return [] // typed back to what it was
+  return [{ field: field.key, mode: 'set', value: field.type === 'date' ? full(value) : value }]
+}))
 const key = computed(() => JSON.stringify([props.ids, ops.value]))
 
 // ---- previewing and applying ------------------------------------------------------------------------------------------------------
@@ -128,39 +167,31 @@ const previewTally = computed(() => (preview.value ? tally(preview.value.results
     </header>
 
     <fieldset :disabled="busy">
-      <!-- one photo -->
-      <template v-if="single && record">
-        <p class="file">{{ [record.file, record.camera, record.lens, record.settings].filter(Boolean).join(' · ') }}</p>
-        <div class="form">
-          <label v-for="field in FIELDS" :key="field.key" class="field" :class="{ wide: field.type === 'list' || field.multiline }">
-            <span>{{ field.label }}</span>
-            <FieldInput v-model="form[field.key]" :field="field" :people="people" />
-          </label>
-        </div>
-        <div class="actions">
-          <button class="chip on" type="button" :disabled="!formOps.length || busy" @click="run(false)">save{{ formOps.length ? ` (${formOps.length} ${formOps.length === 1 ? 'change' : 'changes'})` : '' }}</button>
-          <button class="chip" type="button" :disabled="!formOps.length" @click="fillForm">undo</button>
-        </div>
-      </template>
-
-      <!-- several photos -->
-      <template v-else>
-        <div v-for="row in rows" :key="row.id" class="row">
-          <select v-model="row.field" aria-label="Field" @change="chooseField(row)">
-            <option v-for="field in FIELDS" :key="field.key" :value="field.key">{{ field.label }}</option>
-          </select>
-          <select v-model="row.mode" aria-label="How" :disabled="modesOf(byKey.get(row.field)).length === 1">
-            <option v-for="mode in modesOf(byKey.get(row.field))" :key="mode" :value="mode">{{ MODES[mode] }}</option>
-          </select>
-          <FieldInput v-model="row.value" :field="byKey.get(row.field)" :people="people" class="value" />
-          <button v-if="rows.length > 1" class="chip" type="button" aria-label="Remove this change" @click="rows = rows.filter((r) => r !== row)">×</button>
-        </div>
-        <div class="actions">
-          <button class="chip" type="button" @click="rows.push(newRow())">add another change</button>
+      <p v-if="record" class="file">{{ [record.file, record.camera, record.lens, record.settings].filter(Boolean).join(' · ') }}</p>
+      <div class="form">
+        <component :is="field.type === 'enum' ? 'div' : 'label'" v-for="field in fields" :key="field.key" class="field" :class="{ wide: field.type === 'list' || field.multiline || field.type === 'enum' }">
+          <span>{{ field.label }}</span>
+          <FieldInput
+            :model-value="form[field.key]"
+            v-model:partial="some[field.key]"
+            :field="field"
+            :people="people"
+            :mixed="mixed(field)"
+            @update:model-value="field.type === 'list' ? (form[field.key] = $event) : edit(field, $event)"
+          />
+          <small v-if="field.key === 'visibility' && form.visibility === 'private'" class="hint">People mentioned in a photo can always view it, even when it is private.</small>
+        </component>
+      </div>
+      <div class="actions">
+        <template v-if="single">
+          <button class="chip on" type="button" :disabled="!ops.length || busy" @click="run(false)">save{{ ops.length ? ` (${ops.length} ${ops.length === 1 ? 'change' : 'changes'})` : '' }}</button>
+        </template>
+        <template v-else>
           <button class="chip" type="button" :disabled="!ops.length || busy" @click="run(true)">preview changes</button>
           <button class="chip on" type="button" :disabled="!fresh || !previewTally?.ok || busy" @click="run(false)">apply to {{ previewTally?.ok ?? 0 }} {{ previewTally?.ok === 1 ? 'photo' : 'photos' }}</button>
-        </div>
-      </template>
+        </template>
+        <button class="chip" type="button" :disabled="!ops.length" @click="fill">undo</button>
+      </div>
     </fieldset>
 
     <progress v-if="busy && progress.total > CHUNK" :value="progress.done" :max="progress.total" />
@@ -212,15 +243,13 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 20px; }
 .field { display: grid; align-content: start; gap: 2px; color: var(--ink-soft); font-size: 1.15rem; }
 .field.wide { grid-column: 1 / -1; }
-.field > :not(span) { color: var(--ink); font-size: 1.4rem; }
-
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
-.value { flex: 1 1 280px; min-width: 0; }
+.field > :not(span):not(small) { color: var(--ink); font-size: 1.4rem; }
+.hint { margin-top: 4px; font-size: 1.1rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
 progress { width: 100%; margin-top: 14px; accent-color: var(--ink); }
 .note { margin: 8px 0 0; color: var(--ink-soft); }
-.problem, .why { color: #ff6b81; }
+.problem, .why { color: var(--danger); }
 .muted { color: var(--ink-soft); }
 .result { margin-top: 16px; padding-top: 14px; border-top: 2px solid var(--line); }
 .result.stale { opacity: 0.6; }

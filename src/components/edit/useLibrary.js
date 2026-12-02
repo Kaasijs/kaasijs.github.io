@@ -1,5 +1,7 @@
 // The editor's view of the library: the photos loaded so far (a page at a time), the filters in use, and which photos are selected.
-import { reactive, ref, shallowReactive, shallowRef } from 'vue'
+// Selecting is one photo at a time (edit that photo) until multi-select is on: while Shift is held, after pressing the multi-select
+// button (a phone has no Shift), and always while two or more photos are selected. It ends when the selection is back to one.
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 import * as api from '../../api.js'
 
 const PAGE = 60
@@ -11,8 +13,11 @@ export function useLibrary() {
   const next = ref(null) // where the next page starts, null at the end
   const loading = ref(false)
   const error = ref('')
-  const filters = reactive({ q: '', person: '', private: '', incomplete: false })
+  const filters = reactive({ q: '', visibility: '', incomplete: false })
   const selected = shallowRef(new Set())
+  const shift = ref(false) // is Shift held down
+  const armed = ref(false) // was multi-select switched on with the button
+  const multi = computed(() => shift.value || armed.value || selected.value.size >= 2)
   let anchor = null // the last photo clicked, where a shift-click range starts
   let ticket = 0 // a newer request makes an older answer irrelevant
 
@@ -26,8 +31,7 @@ export function useLibrary() {
         limit: PAGE,
         cursor: reset ? '' : next.value,
         q: filters.q.trim(),
-        person: filters.person,
-        private: filters.private,
+        visibility: filters.visibility,
         incomplete: filters.incomplete ? '1' : '',
       })
       if (mine !== ticket) return
@@ -45,7 +49,10 @@ export function useLibrary() {
   const pick = (ids) => { selected.value = new Set(ids) }
   function toggle(id, range = false) {
     const ids = items.value.map((photo) => photo.id)
-    if (range && ids.includes(anchor) && ids.includes(id)) {
+    if (!range && !multi.value) { // one photo at a time: this one, or none when it was the one already chosen
+      pick(selected.value.size === 1 && selected.value.has(id) ? [] : [id])
+      anchor = id
+    } else if (range && ids.includes(anchor) && ids.includes(id)) {
       const [from, to] = [ids.indexOf(anchor), ids.indexOf(id)].sort((a, b) => a - b)
       pick([...selected.value, ...ids.slice(from, to + 1)])
     } else {
@@ -56,7 +63,25 @@ export function useLibrary() {
     }
   }
   const selectShown = () => pick([...selected.value, ...items.value.filter((photo) => photo.status === 'ok').map((photo) => photo.id)])
-  const clear = () => { pick([]); anchor = null }
+  const clear = () => { pick([]); anchor = null; armed.value = false }
+
+  // Photos that were just uploaded: shown at the top, and picked, so one edit can make them public and fill in their details.
+  function addPhotos(photos) {
+    for (const photo of photos) known.set(photo.id, photo)
+    const fresh = photos.filter((photo) => !items.value.some((item) => item.id === photo.id))
+    items.value = [...fresh, ...items.value]
+    total.value += fresh.length
+    pick(photos.map((photo) => photo.id))
+  }
+  const toggleMulti = () => { armed.value = !armed.value }
+
+  watch(() => selected.value.size, (now, was) => { if (was >= 2 && now < 2) armed.value = false }) // back to one photo: back to single editing
+  const key = (down) => (e) => { if (e.key === 'Shift') shift.value = down }
+  const onDown = key(true)
+  const onUp = key(false)
+  const onBlur = () => { shift.value = false } // a Shift released in another window is never heard
+  onMounted(() => { addEventListener('keydown', onDown); addEventListener('keyup', onUp); addEventListener('blur', onBlur) })
+  onBeforeUnmount(() => { removeEventListener('keydown', onDown); removeEventListener('keyup', onUp); removeEventListener('blur', onBlur) })
 
   // The server said these changes went through: show them without asking for the whole list again.
   function patch(results) {
@@ -71,5 +96,5 @@ export function useLibrary() {
     if (changed.size) items.value = items.value.map((photo) => changed.get(photo.id) ?? photo)
   }
 
-  return { items, known, total, next, loading, error, filters, selected, load, toggle, selectShown, clear, patch }
+  return { items, known, total, next, loading, error, filters, selected, multi, load, toggle, toggleMulti, selectShown, clear, addPhotos, patch }
 }

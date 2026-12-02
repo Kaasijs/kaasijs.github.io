@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import * as api from '../../api.js'
+import ProfilePic from '../ProfilePic.vue'
 
 // The people the site knows: everyone in the registry plus every name found in photos. A Discord ID is what makes a person
 // "someone" when they sign in: that is how they get to see private photos they are in. Names cannot be renamed or removed here.
@@ -24,7 +25,6 @@ const fresh = reactive({ name: '', discord: '' })
 const freshNote = ref('')
 const idOf = (person) => drafts[person.name] ?? person.discord ?? ''
 const unchanged = (person) => person.registered && idOf(person).trim() === (person.discord ?? '') // nothing to save
-const slug = (name) => name.toLowerCase().replace(/\s+/g, '-')
 
 async function save(person) {
   notes[person.name] = 'saving…'
@@ -66,7 +66,7 @@ async function add() {
 
     <ul>
       <li v-for="person in props.people" :key="person.name" class="card person">
-        <span class="pic">{{ [...person.name][0] }}<img :src="`/profiles/${slug(person.name)}.webp`" alt="" @error="$event.target.remove()" /></span>
+        <ProfilePic :name="person.name" />
         <span class="who">
           <b>{{ person.name }}</b>
           <small>{{ person.photos }} {{ person.photos === 1 ? 'photo' : 'photos' }}{{ person.registered ? '' : ', not in the registry yet' }}</small>
@@ -94,8 +94,6 @@ async function add() {
 .add input { flex: 1 1 200px; }
 ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .person { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 20px; }
-.pic { position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: var(--blue-soft); }
-.pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .who { display: grid; flex: 1 1 160px; }
 .who small { color: var(--ink-soft); font-size: 1.15rem; }
 .person input { flex: 1 1 240px; }

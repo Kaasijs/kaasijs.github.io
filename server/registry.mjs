@@ -89,6 +89,10 @@ export function createRegistry({ storage, dataDir }) {
     get damaged() { return damaged },
     get access() { return accessKeys },
     keysFor: (discordId) => byDiscord.get(discordId) ?? NONE,
+    personOf(discordId) { // the registry name of this Discord account (the first, when it has several), or ''
+      const [key] = byDiscord.get(discordId) ?? []
+      return key ? people.get(key).name : ''
+    },
     list: () => [...people.values()],
     accessNamesOf: (id) => access.get(id) ?? [],
 

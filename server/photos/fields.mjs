@@ -5,7 +5,11 @@ import { HttpError } from '../errors.mjs'
 import { normName } from '../policy.mjs'
 
 export const FIELD = new Map(FIELDS.map((field) => [field.key, field]))
-export const PRIVATE_TAG = 'private' // a reserved keyword: it marks a photo private and is never shown as a tag
+export const PRIVATE_TAG = 'private' // reserved keywords: they carry the visibility and the favorite mark and are never shown as tags
+export const UNLISTED_TAG = 'unlisted'
+export const FAVORITE_TAG = 'favorite'
+export const RESERVED_TAGS = [PRIVATE_TAG, UNLISTED_TAG, FAVORITE_TAG]
+export const visibilityOf = (rec) => (rec.private ? 'private' : rec.unlisted ? 'unlisted' : 'public') // private wins when a file says both
 
 const strings = (value) => [].concat(value ?? []).map(String) // a tag holds one value or many, and numeric keywords arrive as numbers
 const first = (value) => strings(value)[0] ?? ''
@@ -36,7 +40,8 @@ export function keywordsOf(tags) {
 // exiftool tags -> the stored record. base: { id, file, size, stamp, sha, w, h } (what is known about the file itself).
 export function recordFromTags(t, base) {
   const keywords = keywordsOf(t)
-  const isPrivateTag = (word) => normName(word) === PRIVATE_TAG
+  const has = (tag) => keywords.some((word) => normName(word) === tag)
+  const isReserved = (word) => RESERVED_TAGS.includes(normName(word))
   return {
     ...base,
     title: first(t.Title) || first(t.ObjectName),
@@ -48,8 +53,10 @@ export function recordFromTags(t, base) {
     country: first(t.Country),
     taken: takenOf(t.DateTimeOriginal),
     people: strings(t.PersonInImage),
-    tags: keywords.filter((word) => !isPrivateTag(word)),
-    private: keywords.some(isPrivateTag),
+    tags: keywords.filter((word) => !isReserved(word)),
+    private: has(PRIVATE_TAG),
+    unlisted: !has(PRIVATE_TAG) && has(UNLISTED_TAG),
+    favorite: has(FAVORITE_TAG),
     camera: t.Make && t.Model?.startsWith(t.Make) ? t.Model : [t.Make, t.Model].filter(Boolean).join(' '),
     lens: first(t.LensModel),
     settings: [t.FocalLength && String(t.FocalLength).replace('.0 ', ' '), t.FNumber && `f/${t.FNumber}`, t.ExposureTime && `${t.ExposureTime}s`, t.ISO && `ISO ${t.ISO}`].filter(Boolean).join(' · '),
@@ -120,8 +127,8 @@ export function tagsFor(next, keys) {
     const [date, time = '00:00:00'] = next.taken.split('T')
     tags.DateTimeOriginal = next.taken ? `${date.replaceAll('-', ':')} ${time}` : null
   }
-  if (changed('tags', 'private')) { // keywords and the private mark share one list
-    const words = [...next.tags.map(esc), ...(next.private ? [PRIVATE_TAG] : [])]
+  if (changed('tags', 'visibility', 'favorite')) { // keywords, the visibility and the favorite mark share one list
+    const words = [...next.tags.map(esc), ...(next.private ? [PRIVATE_TAG] : []), ...(next.unlisted ? [UNLISTED_TAG] : []), ...(next.favorite ? [FAVORITE_TAG] : [])]
     tags.Keywords = words.length ? words : null
   }
   return tags

@@ -3,6 +3,7 @@
 //
 //   a photo is visible when it is readable and (it is not private, or the viewer is an admin, or the viewer is a registry
 //   person who is tagged in the photo or on its access list). Admins also see unreadable and missing photos.
+//   unlisted photos are visible like public ones, but no list contains them (listedTo).
 
 // People are matched by name, ignoring case, spacing and look-alike characters ("Ｌuna" = "luna").
 export const normName = (name) => String(name).normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US')
@@ -19,6 +20,10 @@ export function canView(photo, viewer, access) {
 }
 
 export const visibleTo = (photos, viewer, access) => photos.filter((photo) => canView(photo, viewer, access))
+
+// What the site lists (gallery, home, people filter): what the viewer may see, readable, and not unlisted. An unlisted photo can be
+// viewed (canView) by anyone who has its link, but it is in no list for anyone, admins included.
+export const listedTo = (photos, viewer, access) => photos.filter((photo) => photo.status === 'ok' && !photo.unlisted && canView(photo, viewer, access))
 
 // The people filter and its counts, from the photos the viewer may see and nothing else.
 export function peopleFacets(visible) {

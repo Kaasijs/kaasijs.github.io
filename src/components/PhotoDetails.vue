@@ -39,7 +39,12 @@ const rows = computed(() => {
     <figure v-if="photo" class="sheet">
       <img :src="photo.large" :srcset="`${photo.medium} 1200w, ${photo.large} 2400w`" sizes="(max-width: 900px) 100vw, 70vw" :alt="photo.description || photo.title" />
       <figcaption>
-        <h2>{{ photo.title }} <span v-if="photo.private" class="lock">private</span></h2>
+        <h2>
+          {{ photo.title }}
+          <span v-if="photo.favorite" class="vis favorite">★ favorite</span>
+          <span v-if="photo.private" class="vis private">private</span>
+          <span v-else-if="photo.unlisted" class="vis unlisted">unlisted</span>
+        </h2>
         <p v-if="photo.description" class="about">{{ photo.description }}</p>
         <dl>
           <template v-for="[label, value] in rows" :key="label">
@@ -66,14 +71,14 @@ dialog::backdrop { background: var(--scrim); backdrop-filter: blur(8px); }
 .sheet img { max-width: 60vw; max-height: 90vh; object-fit: contain; background: var(--outline); }
 figcaption { width: 340px; padding: 36px 32px; overflow-y: auto; }
 h2 { margin-bottom: 20px; font-size: 2.2rem; }
-.lock { display: inline-block; margin-left: 6px; padding: 0 12px; border-radius: var(--radius-pill); background: var(--outline); color: #fff; font-size: 1.1rem; font-weight: 400; vertical-align: middle; }
+h2 .vis { margin-left: 6px; vertical-align: middle; }
 .about { margin: -8px 0 20px; white-space: pre-line; } /* a description may run over several lines */
 dl { margin: 0; }
 dt { color: var(--ink-soft); font-size: 1rem; }
 dd { margin: 0 0 16px; }
 
-.close { position: absolute; top: 12px; right: 12px; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 1.8rem; line-height: 1; }
-.close:hover { transform: rotate(90deg) scale(1.1); }
+.close { position: absolute; top: 12px; right: 12px; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 1.8rem; line-height: 1; background: var(--danger); color: #fff; }
+.close:hover { transform: none; } /* the shared chip lift is left out here */
 
 /* previous / next sit over the photo's own edges, vertically centred on it */
 .flip { position: absolute; top: calc(50% - 22px); justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 2rem; line-height: 1; background: none; color: var(--on-photo); text-shadow: var(--text-shadow); opacity: 0.4; transition: opacity 0.2s, transform 0.3s var(--ease); }

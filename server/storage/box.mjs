@@ -130,6 +130,13 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
     ])
   }
 
+  // Moves a file inside the box (an sftp rename; the target folder is created). The caller picks a name that is not taken.
+  async function move(from, to) {
+    const source = remotePath(from)
+    const target = remotePath(to)
+    await batch([`-mkdir "${path.posix.dirname(target)}"`, `rename "${source}" "${target}"`])
+  }
+
   // sha256 of files on the box -> Map(name -> hash); files that do not exist are left out
   async function hashes(dir, names) {
     const from = remotePath(dir)
@@ -174,5 +181,5 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
     }
   }
 
-  return { stat, get, put, hashes, readText, writeText }
+  return { stat, get, put, move, hashes, readText, writeText }
 }

@@ -58,6 +58,15 @@ export function createLocalStorage(root) {
     }
   }
 
+  async function move(from, to) { // a rename inside the box; the caller picks a name that is not taken
+    try {
+      await mkdir(path.dirname(abs(to)), { recursive: true })
+      await rename(abs(from), abs(to))
+    } catch (err) {
+      throw new StorageError(missing(err) ? 'not_found' : 'storage_failed')
+    }
+  }
+
   async function hashes(dir, names) {
     names.forEach(assertName)
     const found = new Map()
@@ -88,5 +97,5 @@ export function createLocalStorage(root) {
     await writeFile(abs(file), text)
   }
 
-  return { stat, get, put, hashes, readText, writeText }
+  return { stat, get, put, move, hashes, readText, writeText }
 }

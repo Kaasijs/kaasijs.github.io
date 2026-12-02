@@ -1,6 +1,6 @@
 // The photo fields an admin can change. Pure data, so the server (which also knows how to read and write each one in the
-// photo file) and the /edit page share one list: adding a field starts here.
-//   type    text | date | bool | list   (a list takes the modes set, add and remove, everything else only set)
+// photo file) and the admin gallery share one list: adding a field starts here.
+//   type    text | date | bool | enum | list   (a list takes the modes set, add and remove, everything else only set; an enum has `options`)
 //   source  'people': the editor offers the known people while you type
 export const FIELDS = [
   { key: 'title', label: 'Title', type: 'text', max: 200 },
@@ -13,7 +13,8 @@ export const FIELDS = [
   { key: 'tags', label: 'Keywords', type: 'list', max: 50, itemMax: 64 },
   { key: 'city', label: 'City', type: 'text', max: 100 },
   { key: 'country', label: 'Country', type: 'text', max: 100 },
-  { key: 'private', label: 'Private', type: 'bool' },
+  { key: 'favorite', label: 'Favorite', type: 'bool' }, // favorites are what the home page shows
+  { key: 'visibility', label: 'Visibility', type: 'enum', options: ['public', 'unlisted', 'private'] }, // unlisted: in no list, but anyone with the link sees it
   { key: 'access', label: 'Also allowed to see it', type: 'list', max: 100, itemMax: 100, source: 'people' },
 ]
 

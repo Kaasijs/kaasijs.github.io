@@ -1,4 +1,4 @@
-import { copyFileSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, rmSync } from 'node:fs'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
@@ -17,22 +17,6 @@ const head = (api) => ({
     ],
   }),
 })
-
-// The profile pictures in public/profiles, as a list the gallery imports (virtual:profiles), so it only asks for pictures that exist.
-// Restart `npm run dev` after adding one.
-const profiles = () => {
-  const id = 'virtual:profiles'
-  return {
-    name: 'profiles',
-    resolveId: (source) => (source === id ? `\0${id}` : null),
-    load: (file) => {
-      if (file !== `\0${id}`) return null
-      let names = []
-      try { names = readdirSync('public/profiles') } catch { /* no folder, no pictures */ }
-      return `export default ${JSON.stringify(names)}`
-    },
-  }
-}
 
 // GitHub Pages has no rewrites: a link straight to /gallery finds no file and gets 404.html, so that is a copy of the app.
 const pagesFallback = () => {
@@ -66,7 +50,7 @@ export default defineConfig(({ command, mode }) => {
 
   return {
     base: '/',
-    plugins: [vue({ features: { optionsAPI: false } }), head(api), profiles(), pagesFallback(), noPhotos()],
+    plugins: [vue({ features: { optionsAPI: false } }), head(api), pagesFallback(), noPhotos()],
     server: { port: 8080, strictPort: true }, // the photo server only answers this address (SITE_ORIGINS), so do not drift to another port
     build: {
       // Static files live in public/ (served at /assets/... and /profiles/...),

@@ -1,4 +1,6 @@
 // The HTTP plumbing: a small route table, JSON helpers, CORS and the checks every state-changing request has to pass.
+import { createWriteStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
 import { HttpError } from './errors.mjs'
 
 export function appendVary(res, value) {
@@ -52,6 +54,30 @@ export function createHttp(cfg, { viewerFrom, log = () => {} }) {
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'json_only')
   }
 
+  // An upload is admin-only like a change, but its body is the image itself (image/jpeg, which also forces a CORS preflight).
+  function guardUpload({ req, viewer }) {
+    if (!viewer) throw new HttpError(401, 'sign_in')
+    if (!viewer.admin) throw new HttpError(403, 'forbidden')
+    guardOrigin(req)
+    if (!/^image\/jpeg(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'jpeg_only')
+  }
+
+  // Streams the request body into a file, refusing anything over max bytes (the size is checked up front and again while it arrives).
+  async function saveBody(req, file, max) {
+    const length = Number(req.headers['content-length'])
+    if (!(length > 0)) throw new HttpError(411, 'length_required', { Connection: 'close' })
+    if (length > max) throw new HttpError(413, 'too_big', { Connection: 'close' })
+    let size = 0
+    await pipeline(req, async function* count(chunks) {
+      for await (const chunk of chunks) {
+        size += chunk.length
+        if (size > max) throw new HttpError(413, 'too_big', { Connection: 'close' })
+        yield chunk
+      }
+    }, createWriteStream(file))
+    return size
+  }
+
   async function handle(req, res) {
     let url
     let viewer = null
@@ -80,9 +106,9 @@ export function createHttp(cfg, { viewerFrom, log = () => {} }) {
       const known = err instanceof HttpError
       if (!known) log({ op: 'error', code: err?.code ?? err?.name ?? 'error' }) // never the message: it can hold hosts and key paths
       if (res.headersSent) return res.end()
-      json(res, known ? err.status : 500, { error: known ? err.code : 'server_error' }, err.headers)
+      json(res, known ? err.status : 500, { error: known ? err.code : 'server_error', ...(known ? err.detail : {}) }, err.headers)
     }
   }
 
-  return { route, handle, json, readJson, guardOrigin, guardMutation }
+  return { route, handle, json, readJson, saveBody, guardOrigin, guardMutation, guardUpload }
 }

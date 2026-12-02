@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import test, { after, before } from 'node:test'
 import { FIELDS } from '../../shared/fields.js'
-import { cleanList, cleanText, keywordsOf, normalizeTaken, recordFromTags, tagsFor } from '../photos/fields.mjs'
+import { cleanList, cleanText, keywordsOf, normalizeTaken, recordFromTags, tagsFor, visibilityOf } from '../photos/fields.mjs'
 import { createMetadata } from '../photos/metadata.mjs'
 import { cleanup, makeJpeg, tmpdir } from './helpers.mjs'
 
@@ -16,7 +16,7 @@ after(async () => {
 })
 
 const BASE = { id: 'x', file: 'x.jpg', size: 1, stamp: null, sha: '', w: 0, h: 0 }
-const BLANK = { title: '', description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false }
+const BLANK = { title: '', description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false, unlisted: false, favorite: false }
 let counter = 0
 async function fresh() {
   const file = path.join(dir, `p${++counter}.jpg`)
@@ -28,10 +28,10 @@ const write = (file, next, keys = Object.keys(next)) => metadata.write(file, tag
 
 test('fields: the shared list and the exiftool side cover the same fields', () => {
   const keys = FIELDS.map((f) => f.key).sort()
-  assert.deepEqual(keys, ['access', 'city', 'copyright', 'country', 'description', 'event', 'people', 'photographer', 'private', 'tags', 'taken', 'title'])
+  assert.deepEqual(keys, ['access', 'city', 'copyright', 'country', 'description', 'event', 'favorite', 'people', 'photographer', 'tags', 'taken', 'title', 'visibility'])
   // access lives in access.json, every other field must produce at least one exiftool tag
   for (const key of keys.filter((k) => k !== 'access')) {
-    const next = { ...BLANK, title: 'x', description: 'x', photographer: 'x', copyright: 'x', event: 'x', city: 'x', country: 'x', taken: '2026-01-01T00:00:00', people: ['x'], tags: ['x'], private: true }
+    const next = { ...BLANK, title: 'x', description: 'x', photographer: 'x', copyright: 'x', event: 'x', city: 'x', country: 'x', taken: '2026-01-01T00:00:00', people: ['x'], tags: ['x'], private: true, favorite: true }
     assert.ok(Object.keys(tagsFor(next, [key])).length > 0, key)
   }
 })
@@ -134,9 +134,25 @@ test('fields: values are cleaned and checked before they reach a file', () => {
   assert.throws(() => cleanList(['x'.repeat(11)], { max: 2, itemMax: 10 }), (err) => err.code === 'too_long')
 })
 
+test('fields: unlisted and favorite are reserved keywords too, and private wins over unlisted', async () => {
+  const file = await fresh()
+  await write(file, { tags: ['rain'], unlisted: true, favorite: true }, ['tags', 'visibility', 'favorite'])
+  let rec = await read(file)
+  assert.deepEqual([rec.private, rec.unlisted, rec.favorite, rec.tags], [false, true, true, ['rain']], 'read back as flags, never as tags')
+  await metadata.write(file, { Keywords: ['rain', 'Unlisted', 'PRIVATE', 'Favorite'] })
+  rec = await read(file)
+  assert.deepEqual([rec.private, rec.unlisted, rec.favorite, rec.tags], [true, false, true, ['rain']], 'any case, and a file that says both is private')
+  await write(file, { tags: ['rain'] }, ['tags', 'visibility', 'favorite'])
+  rec = await read(file)
+  assert.deepEqual([rec.private, rec.unlisted, rec.favorite], [false, false, false], 'public again')
+  assert.equal(visibilityOf({ private: true, unlisted: true }), 'private')
+  assert.equal(visibilityOf({ unlisted: true }), 'unlisted')
+  assert.equal(visibilityOf({}), 'public')
+})
+
 test('fields: only the fields that changed produce tags', () => {
   assert.deepEqual(Object.keys(tagsFor({ ...BLANK, city: 'Paris' }, ['city'])), ['City'])
-  assert.deepEqual(Object.keys(tagsFor({ ...BLANK, private: true, tags: ['a'] }, ['private'])), ['Keywords'])
+  assert.deepEqual(Object.keys(tagsFor({ ...BLANK, private: true, tags: ['a'] }, ['visibility'])), ['Keywords'])
   assert.deepEqual(tagsFor({ ...BLANK, private: true, tags: ['a'] }, ['tags']).Keywords, ['a', 'private'], 'the keyword list is always written whole')
   assert.deepEqual(tagsFor(BLANK, []), {})
   assert.equal(tagsFor({ ...BLANK, title: '' }, ['title'])['IPTC:ObjectName'], null)

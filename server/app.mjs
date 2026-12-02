@@ -7,6 +7,8 @@ import { createEditor } from './photos/edit.mjs'
 import { createMetadata } from './photos/metadata.mjs'
 import { createStore } from './photos/store.mjs'
 import { createSync } from './photos/sync.mjs'
+import { createTrash } from './photos/trash.mjs'
+import { createUploader } from './photos/upload.mjs'
 import { createQueue } from './queue.mjs'
 import { createRegistry } from './registry.mjs'
 import { adminRoutes } from './routes/admin.mjs'
@@ -23,13 +25,15 @@ export function createApp(cfg, deps = {}) {
   const registry = createRegistry({ storage, dataDir: cfg.dataDir })
   const store = createStore({ storage, dataDir: cfg.dataDir })
   const images = createImages({ storage, dataDir: cfg.dataDir })
-  const sync = createSync({ storage, store, metadata, queue, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox, log })
+  const sync = createSync({ storage, store, metadata, queue, images, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox, log })
   const editor = createEditor({ store, registry, storage, metadata, queue, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox, log })
+  const trash = createTrash({ store, registry, storage, queue, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox })
   const http = createHttp(cfg, { viewerFrom: (req) => viewerFrom(req, cfg, registry), log })
+  const uploader = createUploader({ store, storage, metadata, queue, sync, saveBody: http.saveBody, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox })
 
   publicRoutes(http, { cfg, store, registry, images, sync })
   authRoutes(http, { cfg })
-  adminRoutes(http, { cfg, store, registry, editor, sync, queue })
+  adminRoutes(http, { cfg, store, registry, editor, sync, queue, trash, uploader })
 
   return {
     handle: http.handle,

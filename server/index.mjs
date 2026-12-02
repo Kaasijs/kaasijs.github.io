@@ -21,7 +21,7 @@ const app = createApp(cfg, { log })
 const server = createServer(app.handle)
 server.listen(cfg.port, cfg.host, () => {
   console.log(`photo API for ${cfg.baseUrl} on ${cfg.host}:${cfg.port}; writes to the Storage Box ${cfg.writeToBox ? 'ON' : 'off'}`)
-  console.log(`this is only the API, it has no page of its own: the editor is part of the site, at ${cfg.siteOrigins[0]}/edit (npm run dev serves the site while developing)`)
+  console.log(`this is only the API, it has no page of its own: the editor is part of the site, at ${cfg.siteOrigins[0]}/admin/gallery (npm run dev serves the site while developing)`)
 })
 
 app.init({ rebuild: process.argv.includes('--rebuild') }).catch((err) => log({ op: 'init', error: err?.code ?? 'error' }))
