@@ -18,6 +18,7 @@ const track = ref(null)
 let x = 0, kick = 0, stop
 
 function scroll(dt) {
+  if (!props.images.length) return // nothing to move: the photos have not arrived, or none are visible to this visitor
   const step = kick * Math.min(1, dt * 5) // ease out the arrow nudges
   kick -= step
   const half = track.value.scrollWidth / 2
@@ -25,7 +26,10 @@ function scroll(dt) {
   track.value.style.transform = `translateX(${-x}px)`
 }
 
-const nudge = (dir) => { kick += dir * track.value.firstElementChild.offsetWidth }
+const nudge = (dir) => {
+  const first = track.value?.firstElementChild
+  if (first) kick += dir * first.offsetWidth
+}
 
 onMounted(() => { stop = whileVisible(root.value, scroll) })
 onBeforeUnmount(() => stop?.())
@@ -48,8 +52,10 @@ onBeforeUnmount(() => stop?.())
         <img :src="photo.medium" :srcset="`${photo.medium} 1200w, ${photo.large} 2400w`" sizes="(max-width: 700px) 100vw, 40vw" alt="" draggable="false" />
       </button>
     </div>
-    <button class="arrow prev" type="button" aria-label="Previous photo" @click="nudge(-1)">‹</button>
-    <button class="arrow next" type="button" aria-label="Next photo" @click="nudge(1)">›</button>
+    <template v-if="images.length">
+      <button class="arrow prev" type="button" aria-label="Previous photo" @click="nudge(-1)">‹</button>
+      <button class="arrow next" type="button" aria-label="Next photo" @click="nudge(1)">›</button>
+    </template>
   </div>
 </template>
 

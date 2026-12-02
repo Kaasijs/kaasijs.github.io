@@ -1,0 +1,484 @@
+// Editing photos: the pure rules, then the whole pipeline against a local folder standing in for the box, with real exiftool.
+import assert from 'node:assert/strict'
+import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import test from 'node:test'
+import { StorageError } from '../errors.mjs'
+import { applyOps, validateIds, validateOps } from '../photos/ops.mjs'
+import { recordFromTags } from '../photos/fields.mjs'
+import { sha256 } from '../photos/hash.mjs'
+import { ADMIN, LUNA, MOCHI, counted, get, login, startApp } from './helpers.mjs'
+
+const rec = (over = {}) => ({
+  id: 'x', status: 'ok', title: 'T', description: '', photographer: '', copyright: '', event: '', city: '', country: '',
+  taken: '2026-11-30T10:00:00', people: ['Luna', 'Mochi'], tags: ['a', 'b'], private: false, ...over,
+})
+const run = (record, ops, access = []) => applyOps(record, access, validateOps(ops))
+const fieldsOf = (result) => result.changes.map((c) => c.field)
+
+// ---- the rules ---------------------------------------------------------------------------------------------------------------------
+test('edit rules: text and flags are set or cleared, and the same value again is no change', () => {
+  const result = run(rec(), [{ field: 'title', mode: 'set', value: '  New   title ' }, { field: 'private', mode: 'set', value: true }, { field: 'city', mode: 'set', value: 'Paris' }])
+  assert.deepEqual(result.changes, [
+    { field: 'title', before: 'T', after: 'New title' },
+    { field: 'city', before: '', after: 'Paris' },
+    { field: 'private', before: false, after: true },
+  ])
+  assert.equal(result.next.title, 'New title')
+  assert.equal(run(rec(), [{ field: 'title', mode: 'set', value: 'T' }]).changes.length, 0)
+  assert.deepEqual(run(rec(), [{ field: 'title', mode: 'set', value: null }]).changes, [{ field: 'title', before: 'T', after: '' }], 'null clears')
+  assert.deepEqual(run(rec({ private: true }), [{ field: 'private', mode: 'set', value: false }]).keys, ['private'])
+})
+
+test('edit rules: lists are added to, removed from and replaced, ignoring case, keeping order', () => {
+  const add = run(rec(), [{ field: 'people', mode: 'add', value: ['luna', 'Rooni', 'rooni', 'Nova'] }])
+  assert.deepEqual(add.next.people, ['Luna', 'Mochi', 'Rooni', 'Nova'], 'Luna was there already; Rooni once')
+  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'add', value: ['MOCHI'] }]).changes, [], 'adding what is there changes nothing')
+  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'remove', value: ['mochi', 'Nobody'] }]).next.people, ['Luna'])
+  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'remove', value: ['Nobody'] }]).changes, [])
+  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'set', value: ['Rooni'] }]).next.people, ['Rooni'])
+  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'set', value: [] }]).next.people, [])
+  assert.equal(run(rec(), [{ field: 'people', mode: 'set', value: ['Luna', 'Mochi'] }]).changes.length, 0)
+  assert.equal(run(rec(), [{ field: 'people', mode: 'set', value: ['Mochi', 'Luna'] }]).changes.length, 1, 'the order is part of the list')
+  const original = rec()
+  run(original, [{ field: 'people', mode: 'add', value: ['X'] }])
+  assert.deepEqual(original.people, ['Luna', 'Mochi'], 'the stored record itself is never touched')
+})
+
+test('edit rules: several changes to one field apply in order', () => {
+  const result = run(rec(), [{ field: 'tags', mode: 'add', value: ['c'] }, { field: 'tags', mode: 'remove', value: ['a'] }, { field: 'tags', mode: 'add', value: ['A'] }])
+  assert.deepEqual(result.next.tags, ['b', 'c', 'A'])
+  assert.deepEqual(result.changes, [{ field: 'tags', before: ['a', 'b'], after: ['b', 'c', 'A'] }])
+})
+
+test('edit rules: the date taken keeps its time when only a date is given', () => {
+  assert.equal(run(rec(), [{ field: 'taken', mode: 'set', value: '2025-01-02' }]).next.taken, '2025-01-02T10:00:00')
+  assert.equal(run(rec(), [{ field: 'taken', mode: 'set', value: '2025-01-02T08:30' }]).next.taken, '2025-01-02T08:30:00')
+  assert.equal(run(rec({ taken: '' }), [{ field: 'taken', mode: 'set', value: '2025-01-02' }]).next.taken, '2025-01-02T00:00:00')
+  assert.equal(run(rec(), [{ field: 'taken', mode: 'set', value: '' }]).next.taken, '')
+  assert.equal(run(rec(), [{ field: 'taken', mode: 'set', value: '2026-11-30' }]).changes.length, 0, 'the same day, same time')
+})
+
+test('edit rules: who a photo is shared with compares names, not spelling', () => {
+  const shared = ['Mochi']
+  assert.equal(run(rec(), [{ field: 'access', mode: 'add', value: ['mochi'] }], shared).changes.length, 0)
+  assert.deepEqual(run(rec(), [{ field: 'access', mode: 'add', value: ['Rooni'] }], shared).changes, [{ field: 'access', before: ['Mochi'], after: ['Mochi', 'Rooni'] }])
+  assert.deepEqual(run(rec(), [{ field: 'access', mode: 'remove', value: ['MOCHI'] }], shared).next.access, [])
+  assert.equal(run(rec(), [{ field: 'access', mode: 'set', value: ['MOCHI'] }], shared).changes.length, 0)
+})
+
+test('edit rules: what is not allowed is refused before anything happens', () => {
+  const refused = (ops, code) => assert.throws(() => validateOps(ops), (err) => err.status === 400 && err.code === code, JSON.stringify(ops))
+  refused([], 'no_ops')
+  refused(undefined, 'no_ops')
+  refused(Array.from({ length: 21 }, () => ({ field: 'title', mode: 'set', value: 'x' })), 'too_many_ops')
+  refused([{ field: 'nope', mode: 'set', value: 'x' }], 'unknown_field')
+  refused([{ field: 'camera', mode: 'set', value: 'x' }], 'unknown_field')
+  refused([{ field: '__proto__', mode: 'set', value: 'x' }], 'unknown_field')
+  refused([{ field: 'title', mode: 'add', value: 'x' }], 'bad_mode')
+  refused([{ field: 'private', mode: 'remove', value: true }], 'bad_mode')
+  refused([{ field: 'title', mode: 'set', value: 5 }], 'bad_value')
+  refused([{ field: 'private', mode: 'set', value: 'yes' }], 'bad_value')
+  refused([{ field: 'people', mode: 'add', value: 'Luna' }], 'bad_value')
+  refused([{ field: 'people', mode: 'add', value: ['Luna', 5] }], 'bad_value')
+  refused([{ field: 'title', mode: 'set', value: 'x'.repeat(201) }], 'too_long')
+  refused([{ field: 'tags', mode: 'set', value: Array.from({ length: 51 }, (_, i) => `k${i}`) }], 'too_many')
+  refused([{ field: 'taken', mode: 'set', value: '2026-02-30' }], 'invalid_date')
+  refused([{ field: 'tags', mode: 'add', value: ['Holiday', 'PRIVATE'] }], 'reserved_keyword')
+  refused([null], 'unknown_field')
+  assert.deepEqual(validateOps([{ field: 'tags', mode: 'add', value: ['private party'] }])[0].value, ['private party'])
+
+  const ids = (value, code) => assert.throws(() => validateIds(value), (err) => err.status === 400 && err.code === code, JSON.stringify(value))
+  ids(undefined, 'no_ids')
+  ids([], 'no_ids')
+  ids('a', 'no_ids')
+  ids(Array.from({ length: 26 }, (_, i) => `p${i}`), 'too_many_ids')
+  ids(['ok', '../x'], 'bad_id')
+  ids(['a b'], 'bad_id')
+  ids([5], 'bad_id')
+  assert.deepEqual(validateIds(['a', 'b', 'a']), ['a', 'b'])
+  assert.equal(validateIds(Array.from({ length: 25 }, (_, i) => `p${i}`)).length, 25)
+})
+
+// ---- the pipeline ------------------------------------------------------------------------------------------------------------------
+const PHOTOS = [
+  { name: 'a', fields: { title: 'A', people: ['Luna'], tags: ['one'], taken: '2026-11-30T10:00:00' } },
+  { name: 'b', fields: { title: 'B', taken: '2026-11-29T10:00:00' } },
+  { name: 'c', fields: { title: 'C', people: ['Mochi'], private: true, taken: '2026-11-28T10:00:00' } },
+  { name: 'd', fields: { title: 'D', taken: '2026-11-27T10:00:00' } },
+]
+const PEOPLE = [{ name: 'Luna', discord: LUNA.id }, { name: 'Mochi', discord: MOCHI.id }]
+const original = (ctx, name) => path.join(ctx.root, 'photos', 'originals', `${name}.jpg`)
+const tagsOf = async (ctx, name) => recordFromTags(await ctx.metadata.read(original(ctx, name)), { id: name, file: `${name}.jpg`, size: 0, stamp: null, sha: '', w: 0, h: 0 })
+
+// tweakBox(box): change how the counted storage behaves (make something fail or go missing)
+async function boot({ tweakBox, ...options } = {}) {
+  const box = {}
+  const ctx = await startApp({
+    photos: PHOTOS, people: PEOPLE, writeToBox: true,
+    wrapStorage: (s) => { box.storage = counted(s); tweakBox?.(box.storage); return box.storage },
+    ...options,
+  })
+  ctx.box = box.storage
+  ctx.box.calls.length = 0 // forget the first sync
+  return ctx
+}
+const edit = (ctx, ids, ops, dryRun = false) => ctx.app.editor.edit({ ids, ops, dryRun })
+
+test('edit: a dry run says what would change and touches nothing, not even to look', async () => {
+  const ctx = await boot()
+  try {
+    const result = await edit(ctx, ['a', 'b', 'zzz'], [{ field: 'people', mode: 'add', value: ['Luna', 'Rooni'] }], true)
+    assert.equal(result.dryRun, true)
+    assert.deepEqual(result.summary, { ok: 2, unchanged: 0, failed: 1 })
+    assert.deepEqual(result.results.map((r) => [r.id, r.status, r.error]), [['a', 'ok', undefined], ['b', 'ok', undefined], ['zzz', 'error', 'not_found']])
+    assert.deepEqual(result.results[0].changes, [{ field: 'people', before: ['Luna'], after: ['Luna', 'Rooni'] }])
+    assert.deepEqual(result.results[1].changes, [{ field: 'people', before: [], after: ['Luna', 'Rooni'] }])
+    assert.equal(ctx.box.calls.length, 0, 'the index alone answered')
+    assert.equal(ctx.app.store.get('a').people.length, 1)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: a dry run works while writes are off, a real edit says read-only', async () => {
+  const ctx = await startApp({ photos: PHOTOS.slice(0, 2), people: PEOPLE, writeToBox: false })
+  try {
+    assert.equal((await edit(ctx, ['a'], [{ field: 'title', mode: 'set', value: 'x' }], true)).summary.ok, 1)
+    await assert.rejects(edit(ctx, ['a'], [{ field: 'title', mode: 'set', value: 'x' }]), (err) => err.status === 503 && err.code === 'read_only')
+    assert.equal((await tagsOf(ctx, 'a')).title, 'A')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: three photos are changed, and only those three, safely and with one index write', async () => {
+  const ctx = await boot()
+  try {
+    const before = Object.fromEntries(await Promise.all(['a', 'b', 'c', 'd'].map(async (n) => [n, await sha256(original(ctx, n))])))
+    const result = await edit(ctx, ['a', 'b', 'c'], [{ field: 'people', mode: 'add', value: ['Rooni'] }, { field: 'private', mode: 'set', value: true }])
+    assert.deepEqual(result.summary, { ok: 3, unchanged: 0, failed: 0 })
+    assert.equal(result.dryRun, false)
+
+    // the files say it, read by exiftool itself
+    for (const name of ['a', 'b', 'c']) {
+      const tags = await tagsOf(ctx, name)
+      assert.equal(tags.people.includes('Rooni'), true, name)
+      assert.equal(tags.private, true, name)
+    }
+    assert.deepEqual((await tagsOf(ctx, 'a')).people, ['Luna', 'Rooni'])
+    assert.deepEqual((await tagsOf(ctx, 'c')).people, ['Mochi', 'Rooni'])
+    assert.equal((await tagsOf(ctx, 'a')).title, 'A', 'what was not asked for is left alone')
+    assert.deepEqual((await tagsOf(ctx, 'a')).tags, ['one'], 'and the private mark is not a keyword')
+    assert.equal(await sha256(original(ctx, 'd')), before.d, 'the photo that was not selected is byte for byte the same')
+    for (const name of ['a', 'b', 'c']) assert.notEqual(await sha256(original(ctx, name)), before[name], name)
+
+    // what was kept: the untouched originals, found again by their hash
+    const backups = await readdir(path.join(ctx.data, 'backup'))
+    assert.equal(backups.length, 3)
+    for (const name of ['a', 'b', 'c']) assert.ok(backups.some((file) => file.startsWith(`${name}.`) && file.includes(`.${before[name].slice(0, 8)}.`)), name)
+    assert.deepEqual(await readdir(path.join(ctx.data, 'work')), [], 'the work folder is cleaned up')
+
+    // the index follows the files
+    const a = ctx.app.store.get('a')
+    assert.deepEqual([a.people, a.private, a.sha, a.stamp, a.status], [['Luna', 'Rooni'], true, await sha256(original(ctx, 'a')), null, 'ok'])
+    assert.equal(a.size, (await stat(original(ctx, 'a'))).size)
+
+    // exactly one index write, uploads of originals only (no WebPs), and the history of nothing that did not change
+    const writes = ctx.box.calls.filter((c) => c.name === 'writeText')
+    assert.deepEqual(writes.map((c) => c.args[0]), ['/photos/meta/index.json'])
+    const uploaded = ctx.box.calls.filter((c) => c.name === 'put').flatMap((c) => c.args[0].map((i) => i.remote))
+    assert.deepEqual(uploaded.sort(), ['/photos/originals/a.jpg', '/photos/originals/b.jpg', '/photos/originals/c.jpg'])
+    assert.equal(ctx.box.calls.filter((c) => c.name === 'get').length, 1, 'one download session for all three')
+    const index = JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'index.json'), 'utf8'))
+    assert.equal(index.photos.find((p) => p.id === 'b').private, true)
+
+    // and a scan afterwards finds nothing to read again
+    ctx.box.calls.length = 0
+    await ctx.app.sync.run()
+    assert.equal(ctx.app.sync.status.total, 0)
+    assert.equal(ctx.box.calls.some((c) => c.name === 'get'), false)
+    assert.match(ctx.app.store.get('a').stamp, /^\d{4}-/, 'the box date was adopted')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: making a photo private hides it from everyone else at once, in the list and as an image', async () => {
+  const ctx = await boot()
+  try {
+    const ids = async () => (await (await get(ctx, '/api/photos')).json()).photos.map((p) => p.id)
+    assert.deepEqual(await ids(), ['a', 'b', 'd'])
+    assert.equal((await get(ctx, '/img/b-480.webp')).status, 200)
+    await edit(ctx, ['b'], [{ field: 'private', mode: 'set', value: true }])
+    assert.deepEqual(await ids(), ['a', 'd'])
+    assert.equal((await get(ctx, '/img/b-480.webp')).status, 404)
+    await edit(ctx, ['b'], [{ field: 'private', mode: 'set', value: false }])
+    assert.deepEqual(await ids(), ['a', 'b', 'd'])
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: who a photo is shared with is saved in access.json, with the old copy kept, and works at once', async () => {
+  const ctx = await boot()
+  try {
+    const { cookie } = await login(ctx, MOCHI)
+    const visible = async () => (await (await get(ctx, '/api/photos', { cookie })).json()).photos.map((p) => p.id)
+    await ctx.app.sync.run()
+    await edit(ctx, ['b', 'd'], [{ field: 'private', mode: 'set', value: true }, { field: 'access', mode: 'add', value: ['Mochi'] }])
+    assert.deepEqual(await visible(), ['a', 'b', 'c', 'd'], 'Mochi is tagged in c and has access to b and d')
+    const access = JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8'))
+    assert.deepEqual(access, { b: ['Mochi'], d: ['Mochi'] })
+    assert.equal(ctx.box.calls.filter((c) => c.name === 'writeText' && c.args[0] === '/photos/meta/access.json').length, 1, 'one write for both photos')
+    assert.deepEqual(ctx.app.registry.accessNamesOf('b'), ['Mochi'])
+
+    await edit(ctx, ['d'], [{ field: 'access', mode: 'remove', value: ['mochi'] }])
+    assert.deepEqual(await visible(), ['a', 'b', 'c'])
+    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8')), { b: ['Mochi'] }, 'an empty list leaves no entry')
+    const history = await readdir(path.join(ctx.root, 'photos', 'meta', 'history'))
+    assert.equal(history.filter((n) => n.startsWith('access.')).length, 1, 'the first write had nothing before it; the second kept the first')
+    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'history', history.find((n) => n.startsWith('access.'))), 'utf8')), { b: ['Mochi'], d: ['Mochi'] })
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: a change to who may see a photo does not touch the photo file', async () => {
+  const ctx = await boot()
+  try {
+    const sha = await sha256(original(ctx, 'a'))
+    const result = await edit(ctx, ['a'], [{ field: 'access', mode: 'set', value: ['Luna'] }])
+    assert.equal(result.summary.ok, 1)
+    assert.equal(await sha256(original(ctx, 'a')), sha)
+    for (const name of ['get', 'hashes']) assert.equal(ctx.box.calls.filter((c) => c.name === name).length, 0, name)
+    assert.deepEqual(ctx.box.calls.filter((c) => c.name === 'put').length, 0)
+    assert.equal(ctx.box.calls.some((c) => c.name === 'writeText' && c.args[0] === '/photos/meta/index.json'), false, 'the index does not hold access lists')
+    await assert.rejects(readdir(path.join(ctx.data, 'backup')), /ENOENT/, 'no backup: nothing was edited')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: the same edit twice is no change the second time', async () => {
+  const ctx = await boot()
+  try {
+    const ops = [{ field: 'people', mode: 'add', value: ['Rooni'] }]
+    assert.equal((await edit(ctx, ['a'], ops)).summary.ok, 1)
+    ctx.box.calls.length = 0
+    const again = await edit(ctx, ['a'], ops)
+    assert.deepEqual(again.summary, { ok: 0, unchanged: 1, failed: 0 })
+    assert.equal(ctx.box.calls.length, 0, 'nothing downloaded, nothing uploaded')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: one photo failing to upload does not spoil the others, and its edited copy is kept', async () => {
+  const ctx = await boot({ tweakBox: (box) => { const put = box.put; box.put = (items) => put(items.filter((i) => !i.remote.endsWith('/b.jpg'))) } }) // b never arrives
+  const storage = ctx.box
+  try {
+    const before = await sha256(original(ctx, 'b'))
+    const result = await edit(ctx, ['a', 'b', 'c'], [{ field: 'tags', mode: 'add', value: ['new'] }])
+    assert.deepEqual(result.results.map((r) => [r.id, r.status, r.error]), [['a', 'ok', undefined], ['b', 'error', 'upload_failed'], ['c', 'ok', undefined]])
+    assert.deepEqual(result.results[1].changes, [])
+    assert.equal(await sha256(original(ctx, 'b')), before, 'b on the box is untouched')
+    assert.deepEqual(ctx.app.store.get('b').tags, [], 'and so is its record')
+    assert.deepEqual(ctx.app.store.get('a').tags, ['one', 'new'])
+    const kept = await readdir(path.join(ctx.data, 'work'))
+    assert.equal(kept.length, 1, 'the edited copy waits in work/')
+    assert.ok((await readdir(path.join(ctx.data, 'work', kept[0]))).includes('b.jpg'))
+    assert.equal(storage.calls.filter((c) => c.name === 'put').length, 2, 'it was tried twice')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: when the box cannot be reached nothing changes at all', async () => {
+  const ctx = await boot()
+  try {
+    ctx.box.fail('hashes', new StorageError('storage_unreachable'))
+    await assert.rejects(edit(ctx, ['a', 'b'], [{ field: 'title', mode: 'set', value: 'x' }]), (err) => err.status === 503 && err.code === 'storage_unreachable')
+    assert.equal(ctx.app.store.get('a').title, 'A')
+    assert.equal((await tagsOf(ctx, 'a')).title, 'A')
+    assert.equal(ctx.box.calls.some((c) => c.name === 'put'), false)
+    await assert.rejects(readdir(path.join(ctx.data, 'backup')), /ENOENT/)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: the box going away after the upload leaves the old record, and a scan sorts it out', async () => {
+  const ctx = await boot()
+  try {
+    let hashed = 0
+    const original_hashes = ctx.box.hashes
+    ctx.box.hashes = (...args) => (++hashed === 2 ? Promise.reject(new StorageError('storage_unreachable')) : original_hashes(...args))
+    const result = await edit(ctx, ['a'], [{ field: 'title', mode: 'set', value: 'Edited' }])
+    assert.deepEqual(result.results.map((r) => r.error), ['upload_unconfirmed'])
+    assert.equal(ctx.app.store.get('a').title, 'A', 'unconfirmed means the index keeps what it knew')
+    assert.equal((await tagsOf(ctx, 'a')).title, 'Edited', 'although the file did arrive')
+    ctx.box.hashes = original_hashes
+    await ctx.app.sync.run()
+    assert.equal(ctx.app.store.get('a').title, 'Edited', 'the next scan notices the changed file and reads it')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: a photo that changed on the box since it was read is refused until it is scanned again', async () => {
+  const ctx = await boot()
+  try {
+    await ctx.metadata.write(original(ctx, 'a'), { 'XMP-dc:Title': 'changed somewhere else' }) // not through us
+    const result = await edit(ctx, ['a', 'b'], [{ field: 'tags', mode: 'add', value: ['x'] }])
+    assert.deepEqual(result.results.map((r) => [r.id, r.status, r.error]), [['a', 'error', 'stale'], ['b', 'ok', undefined]])
+    assert.equal((await tagsOf(ctx, 'a')).title, 'changed somewhere else', 'and what was there is not overwritten with an older copy')
+    await ctx.app.sync.run()
+    assert.equal((await edit(ctx, ['a'], [{ field: 'tags', mode: 'add', value: ['x'] }])).summary.ok, 1)
+    assert.equal((await tagsOf(ctx, 'a')).title, 'changed somewhere else')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: a photo that disappeared from the box, or cannot be read, is reported for that photo only', async () => {
+  const ctx = await boot()
+  try {
+    await rm(original(ctx, 'b'))
+    ctx.app.store.upsert({ ...ctx.app.store.get('d'), status: 'unreadable' })
+    const result = await edit(ctx, ['a', 'b', 'd'], [{ field: 'tags', mode: 'add', value: ['x'] }])
+    assert.deepEqual(result.results.map((r) => [r.id, r.status, r.error]), [['a', 'ok', undefined], ['b', 'error', 'original_missing'], ['d', 'error', 'photo_unavailable']])
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: a change the file did not take is caught before anything is uploaded', async () => {
+  const ctx = await boot({ wrapMetadata: (m) => ({ ...m, write: (file, tags) => { const { Keywords, ...rest } = tags; return m.write(file, rest) } }) }) // drops the keyword list
+  try {
+    const before = await sha256(original(ctx, 'b'))
+    const result = await edit(ctx, ['b'], [{ field: 'private', mode: 'set', value: true }])
+    assert.deepEqual(result.results.map((r) => r.error), ['not_applied'])
+    assert.equal(await sha256(original(ctx, 'b')), before)
+    assert.equal(ctx.box.calls.some((c) => c.name === 'put'), false)
+    assert.equal(ctx.app.store.get('b').private, false)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: a write that fails is that photo\'s problem only', async () => {
+  const ctx = await boot({ wrapMetadata: (m) => ({ ...m, write: (file, tags) => (file.endsWith('b.jpg') ? Promise.reject(new Error('disk says no')) : m.write(file, tags)) }) })
+  try {
+    const result = await edit(ctx, ['a', 'b'], [{ field: 'tags', mode: 'add', value: ['x'] }])
+    assert.deepEqual(result.results.map((r) => [r.id, r.error]), [['a', undefined], ['b', 'write_failed']])
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: edits queue up, and the second one starts from what the first left', async () => {
+  const ctx = await boot()
+  try {
+    const results = await Promise.all([
+      edit(ctx, ['a'], [{ field: 'people', mode: 'add', value: ['One'] }]),
+      edit(ctx, ['a'], [{ field: 'people', mode: 'add', value: ['Two'] }]),
+      edit(ctx, ['a'], [{ field: 'tags', mode: 'add', value: ['three'] }]),
+    ])
+    assert.ok(results.every((r) => r.summary.ok === 1))
+    assert.deepEqual((await tagsOf(ctx, 'a')).people, ['Luna', 'One', 'Two'])
+    assert.deepEqual((await tagsOf(ctx, 'a')).tags, ['one', 'three'])
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: our own old backups and leftovers are cleared out after their time, and nothing else', async () => {
+  const ctx = await boot()
+  try {
+    const old = new Date(Date.now() - 40 * 24 * 3600 * 1000)
+    await mkdir(path.join(ctx.data, 'backup'), { recursive: true })
+    await mkdir(path.join(ctx.data, 'work', 'old-run'), { recursive: true })
+    await mkdir(path.join(ctx.data, 'work', 'recent-run'), { recursive: true })
+    await writeFile(path.join(ctx.data, 'backup', 'ancient.jpg'), 'x')
+    await writeFile(path.join(ctx.data, 'backup', 'recent.jpg'), 'x')
+    await writeFile(path.join(ctx.data, 'web-keep.txt'), 'x')
+    await utimes(path.join(ctx.data, 'backup', 'ancient.jpg'), old, old)
+    await utimes(path.join(ctx.data, 'work', 'old-run'), old, old)
+    await edit(ctx, ['a'], [{ field: 'tags', mode: 'add', value: ['x'] }])
+    const backups = await readdir(path.join(ctx.data, 'backup'))
+    assert.equal(backups.includes('ancient.jpg'), false)
+    assert.equal(backups.includes('recent.jpg'), true)
+    assert.deepEqual((await readdir(path.join(ctx.data, 'work'))).sort(), ['recent-run'])
+    assert.equal((await readdir(ctx.data)).includes('web-keep.txt'), true)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('registry: people are added, a Discord ID is set or cleared, the spelling stays, and every old copy is kept', async () => {
+  const ctx = await boot()
+  try {
+    const file = path.join(ctx.root, 'photos', 'meta', 'people.json')
+    await ctx.app.registry.upsertPerson({ name: 'Rooni', discord: '555555555555555555' })
+    await ctx.app.registry.upsertPerson({ name: 'LUNA', discord: '' }) // the same person: the name keeps its spelling, the ID goes
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [{ name: 'Luna' }, { name: 'Mochi', discord: MOCHI.id }, { name: 'Rooni', discord: '555555555555555555' }])
+    assert.deepEqual([...ctx.app.registry.keysFor('555555555555555555')], ['rooni'])
+    assert.equal(ctx.app.registry.keysFor(LUNA.id).size, 0, 'cleared')
+    const history = await readdir(path.join(ctx.root, 'photos', 'meta', 'history'))
+    assert.equal(history.filter((n) => n.startsWith('people.')).length, 2, 'both earlier versions are there')
+    assert.ok(new Set(history).size === history.length)
+    const rev = ctx.app.registry.rev
+    await ctx.app.registry.load()
+    assert.equal(ctx.app.registry.rev, rev, 'what we wrote is what a reload sees')
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('registry: with writes off, or a damaged file, nothing changes', async () => {
+  const off = await startApp({ photos: PHOTOS.slice(0, 1), people: PEOPLE, writeToBox: false })
+  try {
+    const rev = off.app.registry.rev
+    await assert.rejects(off.app.registry.upsertPerson({ name: 'Rooni', discord: '' }), (err) => err.code === 'read_only')
+    await assert.rejects(off.app.registry.setAccessMany([{ id: 'a', names: ['Luna'] }]), (err) => err.code === 'read_only')
+    assert.equal(off.app.registry.rev, rev)
+    assert.deepEqual(off.app.registry.list().map((p) => p.name), ['Luna', 'Mochi'])
+  } finally {
+    await off.close()
+  }
+  const damaged = await startApp({ photos: PHOTOS.slice(0, 1), people: PEOPLE, writeToBox: true })
+  try {
+    await writeFile(path.join(damaged.root, 'photos', 'meta', 'people.json'), 'oops')
+    await damaged.app.refresh()
+    await assert.rejects(damaged.app.registry.upsertPerson({ name: 'Rooni', discord: '' }), (err) => err.status === 503 && err.code === 'registry_damaged')
+    assert.equal(await readFile(path.join(damaged.root, 'photos', 'meta', 'people.json'), 'utf8'), 'oops', 'the damaged file is left for a human')
+  } finally {
+    await damaged.close()
+  }
+})
+
+test('edit: a photo is not looked up by anything but a plain id', async () => {
+  const ctx = await boot()
+  try {
+    await assert.rejects(edit(ctx, ['../a'], [{ field: 'title', mode: 'set', value: 'x' }]), (err) => err.code === 'bad_id')
+    await assert.rejects(edit(ctx, ['a'], [{ field: 'title', mode: 'set', value: 'x' }, { field: 'file', mode: 'set', value: 'x' }]), (err) => err.code === 'unknown_field')
+    const result = await edit(ctx, ['constructor', '__proto__x'.slice(2)], [{ field: 'title', mode: 'set', value: 'x' }])
+    assert.deepEqual(result.results.map((r) => r.error), ['not_found', 'not_found'])
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('edit: signing in as admin is not needed for the pipeline itself, and the viewer rules still hold afterwards', async () => {
+  const ctx = await boot()
+  try {
+    const { cookie } = await login(ctx, ADMIN)
+    assert.equal((await get(ctx, '/api/me', { cookie })).status, 200)
+    await edit(ctx, ['d'], [{ field: 'private', mode: 'set', value: true }])
+    assert.deepEqual((await (await get(ctx, '/api/photos', { cookie })).json()).photos.map((p) => p.id), ['a', 'b', 'c', 'd'], 'admin still sees it')
+    assert.deepEqual((await (await get(ctx, '/api/photos')).json()).photos.map((p) => p.id), ['a', 'b'])
+  } finally {
+    await ctx.close()
+  }
+})

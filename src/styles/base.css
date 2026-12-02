@@ -20,6 +20,7 @@
   --heading-shadow: var(--text-shadow);
   --radius: 20px;
   --radius-pill: 999px;
+  --nav-space: 110px; /* what a page leaves empty at its top for the navigation (see the phone override below) */
   --tile: 400px; /* background tile size; the scroll animation moves exactly one tile */
   --ease: cubic-bezier(0.34, 1.56, 0.64, 1); /* slight overshoot = bouncy */
   --font: 'Splatoon', 'Chippy', system-ui, sans-serif;
@@ -37,6 +38,11 @@
   --line: #3a2842;
   --shadow: 4px 4px 0 rgba(0, 0, 0, 0.6);
   color-scheme: dark;
+}
+
+/* on a phone the navigation wraps onto two rows (see Navbar.vue) */
+@media (max-width: 640px) {
+  :root { --nav-space: 134px; }
 }
 
 *, *::before, *::after { box-sizing: border-box; }

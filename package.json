@@ -7,12 +7,13 @@
     "node": ">=22"
   },
   "scripts": {
-    "index": "node scripts/build-index.mjs",
-    "predev": "npm run index",
     "dev": "vite",
-    "prebuild": "npm run index",
     "build": "vite build",
-    "preview": "vite preview"
+    "postbuild": "node scripts/check-dist.mjs",
+    "preview": "vite preview",
+    "edit": "node server/index.mjs",
+    "reindex": "node server/index.mjs --rebuild",
+    "test": "node --test \"server/**/*.test.mjs\""
   },
   "dependencies": {
     "simple-icons": "^16.39.0",

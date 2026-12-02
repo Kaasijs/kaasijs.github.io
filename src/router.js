@@ -7,6 +7,7 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: Home, meta: { title: 'Kaasijs' } },
     { path: '/gallery', name: 'photos', component: () => import('./pages/Gallery.vue'), meta: { title: 'Photos · Kaasijs' } },
+    { path: '/edit', name: 'edit', component: () => import('./pages/Edit.vue'), meta: { title: 'Edit · Kaasijs' } }, // the admin editor, loaded only when opened
     { path: '/:rest(.*)*', redirect: '/' },
   ],
   scrollBehavior(to, from, saved) {

@@ -1,7 +1,8 @@
-import { computed, watch } from 'vue'
+import { computed, toValue, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 // The open photo lives in the URL (#photo-<id>), so photo links can be shared and the Back button closes it.
+// photos: an array, a ref or a getter, because the list arrives from the server after the page is already up.
 export default function usePhoto(photos) {
   const route = useRoute()
   const router = useRouter()
@@ -9,7 +10,7 @@ export default function usePhoto(photos) {
 
   const open = computed(() => {
     const id = decodeURIComponent(route.hash).match(/^#photo-(.+)$/)?.[1]
-    return photos.find((p) => p.id === id) ?? null
+    return toValue(photos).find((p) => p.id === id) ?? null
   })
   watch(open, (photo) => { if (!photo) pushed = false })
 

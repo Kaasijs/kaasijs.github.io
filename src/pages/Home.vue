@@ -1,7 +1,7 @@
 <script setup>
-import { defineAsyncComponent, h } from 'vue'
+import { computed, defineAsyncComponent, h } from 'vue'
 import { siSteam } from 'simple-icons'
-import recent from '../recent.json'
+import { load, photos } from '../photoStore.js'
 import usePhoto from '../usePhoto.js'
 import PhotoSlideshow from '../components/PhotoSlideshow.vue'
 import SocialLinks from '../components/SocialLinks.vue'
@@ -16,12 +16,17 @@ const AvatarViewer = defineAsyncComponent({
   delay: 0,
 })
 
+// The newest photos play along the top. They arrive from the photo server after the page is up; until they do, or when the server
+// cannot be reached, the hero is just the avatar and the intro.
+const recent = computed(() => photos.value.slice(0, 10))
+load({ limit: 10 })
+
 const { open, show, close } = usePhoto(recent)
 </script>
 
 <template>
   <header id="top" class="hero">
-    <PhotoSlideshow class="strip" :images="recent" @open="show" />
+    <PhotoSlideshow v-if="recent.length" class="strip" :images="recent" @open="show" />
     <AvatarViewer class="hero-avatar" />
     <div class="intro container">
       <h1><img class="logo" src="/assets/logo.webp" alt="Kaasijs" /></h1>
@@ -60,8 +65,8 @@ const { open, show, close } = usePhoto(recent)
 
 <style scoped>
 .hero { position: relative; display: flex; align-items: center; min-height: 100svh; overflow: clip; }
-/* the photos fade out into the page background itself */
-.strip { mask-image: linear-gradient(#000 75%, transparent); }
+/* the photos fade out into the page background itself, and fade in when they arrive */
+.strip { mask-image: linear-gradient(#000 75%, transparent); animation: appear 0.8s both; }
 /* the avatar fills the hero; --avatar-x is where its body sits across it, and clicks pass through to the photos */
 .hero-avatar { --avatar-x: 0.76; --avatar-crop: 0.55; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 
@@ -79,6 +84,7 @@ const { open, show, close } = usePhoto(recent)
 .steam svg { width: 24px; fill: currentColor; }
 
 @keyframes pop { from { transform: translateY(30px) scale(0.9); } }
+@keyframes appear { from { opacity: 0; } }
 
 @media (max-width: 760px) {
   .hero { flex-direction: column; justify-content: flex-end; padding-top: 60px; }

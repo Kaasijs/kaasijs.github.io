@@ -1,0 +1,39 @@
+// Finding photos for the editor: filters, and paging that keeps its place even when photos change between pages.
+import { HttpError } from '../errors.mjs'
+import { normName } from '../policy.mjs'
+import { byNewest } from './store.mjs'
+
+// q: every word must appear somewhere in the photo; person: tagged in it; priv: true/false/null (either); incomplete: no title, date or people
+export function filterPhotos(photos, { q = '', person = '', priv = null, incomplete = false } = {}) {
+  const words = normName(q).split(' ').filter(Boolean)
+  const who = person ? normName(person) : ''
+  return photos.filter((photo) => {
+    if (priv !== null && photo.private !== priv) return false
+    if (incomplete && photo.title && photo.taken && photo.people.length) return false
+    if (who && !photo.people.some((name) => normName(name) === who)) return false
+    if (!words.length) return true
+    const haystack = normName([photo.id, photo.title, photo.description, photo.photographer, photo.event, photo.city, photo.country, photo.taken.slice(0, 7), photo.private ? 'private' : '', ...photo.people, ...photo.tags].join(' '))
+    return words.every((word) => haystack.includes(word))
+  })
+}
+
+const encode = (photo) => Buffer.from(JSON.stringify({ t: photo.taken, i: photo.id })).toString('base64url')
+function decode(cursor) {
+  try {
+    const { t, i } = JSON.parse(Buffer.from(cursor, 'base64url').toString())
+    if (typeof t === 'string' && typeof i === 'string') return { taken: t, id: i }
+  } catch {}
+  throw new HttpError(400, 'bad_cursor')
+}
+
+// sorted: photos newest first. The cursor is the last photo of the previous page, so the next page starts right after it.
+export function pageOf(sorted, { limit, cursor }) {
+  let start = 0
+  if (cursor) {
+    const after = decode(cursor)
+    start = sorted.findIndex((photo) => byNewest(photo, after) > 0)
+    if (start < 0) start = sorted.length
+  }
+  const items = sorted.slice(start, start + limit)
+  return { items, next: items.length && start + limit < sorted.length ? encode(items.at(-1)) : null }
+}
