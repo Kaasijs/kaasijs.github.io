@@ -9,7 +9,7 @@ services:
       # args:
       #   VITE_API_URL: https://api.kaasijs.com   # defaults to .env.production
     image: kaasijs-web
-    ports: ["127.0.0.1:8080:80"]
+    ports: ["127.0.0.1:8080:5000"]
     restart: unless-stopped
 
   api:

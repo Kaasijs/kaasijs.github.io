@@ -8,6 +8,9 @@ const head = (api) => ({
   transformIndexHtml: () => ({
     tags: [
       { tag: 'script', children: "let t; try { t = localStorage.theme } catch {} document.documentElement.dataset.theme = t || 'dark'" },
+      // the old address forwards to the real home of the site, keeping the page you asked for (also through the 404.html copy)
+      { tag: 'script', children: "if (location.hostname === 'kaasijs.github.io') location.replace('https://kaasijs.com' + location.pathname + location.search + location.hash)" },
+      { tag: 'link', attrs: { rel: 'canonical', href: 'https://kaasijs.com/' } },
       { tag: 'link', attrs: { rel: 'icon', href: '/assets/paw-heart.webp' } },
       ...(api ? [{ tag: 'link', attrs: { rel: 'preconnect', href: api } }] : []), // no crossorigin: photos and API calls both carry the login cookie
       ...['SplatoonRegular', 'SplatoonBold'].map((font) => ({ tag: 'link', attrs: { rel: 'preload', href: `/assets/${font}.otf`, as: 'font', type: 'font/otf', crossorigin: true } })),

@@ -98,12 +98,26 @@ Public images are cached for 5 minutes, so a photo that just became private can 
 | `public/assets/`, `public/profiles/` | fonts, logo, backgrounds, avatar model and textures, profile pictures |
 | `scripts/check-dist.mjs` | runs after every build and fails it if a photo or its details are in `dist/` |
 
-## Running it in Docker (home server)
+## Install on the home server (Docker)
 
-Two separate images, `kaasijs-web` (`docker/web.Dockerfile`) and `kaasijs-api` (`docker/api.Dockerfile`), built from the project root. One `docker compose up -d --build` builds and runs the site (`web`, Caddy serving the build, on 127.0.0.1:8080) and the photo server (`api`, on 127.0.0.1:8787). The photos stay on the Storage Box; the api container only needs ssh and your key.
+Two images, `ghcr.io/kaasijs/kaasijs-web` (the site, port 5000) and `ghcr.io/kaasijs/kaasijs-api` (the photo server, port 8787), built from `docker/web.Dockerfile` and `docker/api.Dockerfile`. The photos stay on the Storage Box; the api container only needs ssh and your key. Needs Docker and a caddy-docker-proxy on an external network called `caddy`.
 
-1. Copy the box's private key to `secrets/box_key` (gitignored), or set `BOX_KEY_FILE` to its path.
-2. Fill `.env` as in `.env.example` (`BASE_URL=https://api.kaasijs.com`, `SITE_ORIGINS=https://kaasijs.com`, `WRITE_TO_BOX=1`). The compose file sets the key path, data folder and listen address itself.
-3. `docker compose up -d --build`. Your own reverse proxy sends `kaasijs.com` to 127.0.0.1:8080 and `api.kaasijs.com` to 127.0.0.1:8787.
+1. Make `/opt/website/` with:
+   - `.env`, from `.env.example`: `BASE_URL=https://api.kaasijs.com`, `SITE_ORIGINS=https://kaasijs.com`, the Hetzner host and user, the Discord and session secrets, `ADMIN_DISCORD_IDS`, and `WRITE_TO_BOX=1` when edits should be allowed. The container sets the key path, data folder and listen address itself.
+   - `box_key`, the Storage Box private key, readable by uid 1000 (`chown 1000 box_key && chmod 600 box_key`).
+   - `docker-compose.yml`, a copy of `docker/compose.example.yml`.
+2. If the packages are private: `docker login ghcr.io` with a token that can read packages.
+3. `docker compose pull && docker compose up -d`. Caddy picks up the labels: `kaasijs.com` is the site, `www` redirects to it, `api.kaasijs.com` is the API.
+4. In the Discord developer portal add the redirect `https://api.kaasijs.com/auth/callback`.
 
-The site's api address is baked in at build time from `.env.production` (override with a `VITE_API_URL` build arg). Cache, index and edit backups live in the `data` volume, the box's host key in the `ssh` volume. Update with `git pull` and `docker compose up -d --build`.
+kaasijs.github.io forwards to https://kaasijs.com, so keep Caddy pointing kaasijs.com at the container, never back at GitHub Pages.
+
+## Maintain it
+
+- **Update:** `docker compose pull && docker compose up -d` in `/opt/website/`. To pin a version use a tag (`:abc1234`) instead of `:latest`; roll back by putting the old tag back.
+- **Logs and health:** `docker compose logs -f api`; `docker compose ps` shows the healthcheck. A failed Storage Box login is logged with a plain-words hint and shown in the editor.
+- **Change settings:** edit `/opt/website/.env`, then `docker compose up -d --force-recreate api`. A new `SESSION_SECRET` signs everyone out.
+- **Backups:** the box is the master copy. The `data` volume only holds the WebP cache, the index and edit backups (kept 30 days); losing it costs a rescan, not photos.
+- **New photos:** copy them into `/photos/originals` on the box; they appear within 10 minutes, or at once with *rescan* in `/edit`.
+- **Building the images yourself:** `docker build -f docker/api.Dockerfile -t ghcr.io/kaasijs/kaasijs-api .`, the same for web with `docker/web.Dockerfile`, then `docker push`. The site's api address is baked in from `.env.production` (override with `--build-arg VITE_API_URL=...`).
+- To try everything locally, `docker compose up -d --build` in the project folder uses `docker-compose.yml`.

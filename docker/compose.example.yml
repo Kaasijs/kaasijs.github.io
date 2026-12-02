@@ -1,0 +1,37 @@
+# For the home server, next to your caddy-docker-proxy. Put this file, .env and box_key in /opt/website/ and run:
+#   docker compose pull && docker compose up -d
+services:
+  website:
+    image: ghcr.io/kaasijs/kaasijs-web:latest
+    container_name: website
+    networks:
+      - caddy
+    labels:
+      caddy_0: kaasijs.com
+      caddy_0.reverse_proxy: "{{upstreams 5000}}"
+      caddy_1: www.kaasijs.com
+      caddy_1.redir: https://kaasijs.com{uri} permanent
+    restart: unless-stopped
+
+  api:
+    image: ghcr.io/kaasijs/kaasijs-api:latest
+    container_name: website-api
+    volumes:
+      - /opt/website/.env:/app/.env:ro
+      - /opt/website/box_key:/run/secrets/box_key:ro   # the Storage Box key; readable by uid 1000
+      - data:/data                                     # WebP cache, index, edit backups
+      - ssh:/home/node/.ssh                            # remembers the box's host key
+    networks:
+      - caddy
+    labels:
+      caddy: api.kaasijs.com
+      caddy.reverse_proxy: "{{upstreams 8787}}"
+    restart: unless-stopped
+
+volumes:
+  data:
+  ssh:
+
+networks:
+  caddy:
+    external: true

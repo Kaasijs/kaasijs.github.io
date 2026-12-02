@@ -1,9 +1,10 @@
-# Serves the built site inside the container. TLS is done by whatever sits in front (your own Caddy), so it listens on plain :80.
+# Serves the built site inside the container on :5000. TLS is done by whatever sits in front (your own Caddy).
 {
 	auto_https off
+	admin off
 }
 
-:80 {
+:5000 {
 	root * /srv
 	encode gzip
 	@hashed path /static/*

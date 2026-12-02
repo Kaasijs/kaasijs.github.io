@@ -12,4 +12,5 @@ RUN if [ -z "$VITE_API_URL" ]; then unset VITE_API_URL; fi; npm run build
 FROM caddy:2-alpine
 COPY docker/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
-EXPOSE 80
+USER 65534
+EXPOSE 5000
