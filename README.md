@@ -97,3 +97,13 @@ Public images are cached for 5 minutes, so a photo that just became private can 
 | `src/avatar.js`, `src/stage.js`, `src/components/AvatarViewer.vue` | the 3D avatar: materials, then lighting, outline and framing |
 | `public/assets/`, `public/profiles/` | fonts, logo, backgrounds, avatar model and textures, profile pictures |
 | `scripts/check-dist.mjs` | runs after every build and fails it if a photo or its details are in `dist/` |
+
+## Running it in Docker (home server)
+
+Two separate images, `kaasijs-web` (`docker/web.Dockerfile`) and `kaasijs-api` (`docker/api.Dockerfile`), built from the project root. One `docker compose up -d --build` builds and runs the site (`web`, Caddy serving the build, on 127.0.0.1:8080) and the photo server (`api`, on 127.0.0.1:8787). The photos stay on the Storage Box; the api container only needs ssh and your key.
+
+1. Copy the box's private key to `secrets/box_key` (gitignored), or set `BOX_KEY_FILE` to its path.
+2. Fill `.env` as in `.env.example` (`BASE_URL=https://api.kaasijs.com`, `SITE_ORIGINS=https://kaasijs.com`, `WRITE_TO_BOX=1`). The compose file sets the key path, data folder and listen address itself.
+3. `docker compose up -d --build`. Your own reverse proxy sends `kaasijs.com` to 127.0.0.1:8080 and `api.kaasijs.com` to 127.0.0.1:8787.
+
+The site's api address is baked in at build time from `.env.production` (override with a `VITE_API_URL` build arg). Cache, index and edit backups live in the `data` volume, the box's host key in the `ssh` volume. Update with `git pull` and `docker compose up -d --build`.
