@@ -7,6 +7,7 @@ import path from 'node:path'
 import { HttpError } from '../errors.mjs'
 import { appendVary } from '../http.mjs'
 import { isSafe, parseImageName } from '../ids.mjs'
+import { ORIGINAL } from '../layout.mjs'
 import { viewerRecord } from '../photos/views.mjs'
 import { canView, listedTo, peopleFacets } from '../policy.mjs'
 
@@ -72,7 +73,7 @@ export function publicRoutes({ route, json }, { cfg, store, registry, images, sy
     let released = false
     const release = () => { if (!released) { released = true; downloading--; rm(dir, { recursive: true, force: true }).catch(() => {}) } }
     try {
-      const { ok } = await storage.get('/photos/originals', [photo.file], dir)
+      const { ok } = await storage.get(ORIGINAL, [photo.file], dir)
       if (!ok.includes(photo.file)) throw new HttpError(404, 'not_found') // gone from the box since the last scan
       const file = path.join(dir, photo.file)
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': (await stat(file)).size, 'Content-Disposition': `attachment; filename="${photo.file}"`, 'Cache-Control': 'private, no-store' })

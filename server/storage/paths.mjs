@@ -1,7 +1,7 @@
 // Shared by the storage adapters: remote paths and what `ls -l` prints.
 import { StorageError } from '../errors.mjs'
 
-// '/photos/originals/x.jpg' -> 'photos/originals/x.jpg'. The box logs in at /home, so paths are used relative to it. Every segment
+// '/website/photos/original/x.jpg' -> 'website/photos/original/x.jpg'. The box logs in at /home, so paths are used relative to it. Every segment
 // is plain (letters, digits, . _ -) and never a run of dots, so nothing can climb out of a folder or reach a shell.
 const SEGMENT = /^[A-Za-z0-9._-]+$/
 export function remotePath(path) {
@@ -20,4 +20,15 @@ export function parseLs(text) {
     if (m) rows.push({ name: m[4], size: Number(m[1]), stamp: `${m[2]} ${m[3]}` })
   }
   return rows
+}
+
+// The folders in the same listing: only the names of plain folders, the kind this server could have made.
+const DIR_LINE = /^d[-rwxsStT]{9}[.+@]?\s+\d+\s+\S+\s+\S+\s+\d+\s+\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?\s+[+-]\d{4}\s+(.+)$/
+export function parseDirs(text) {
+  const names = []
+  for (const line of String(text).split(String.fromCharCode(10))) {
+    const m = DIR_LINE.exec(line.replace(/\r$/, ''))
+    if (m && SEGMENT.test(m[1]) && !/^\.+$/.test(m[1])) names.push(m[1])
+  }
+  return names
 }

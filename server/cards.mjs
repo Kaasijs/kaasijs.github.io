@@ -7,6 +7,7 @@ import { HttpError } from './errors.mjs'
 
 export const MAX_AVATAR = 10 * 1024 * 1024 // bytes
 export const AVATAR_FILE = /^[0-9a-f]{16}\.glb$/
+const COLOR = /^#[0-9a-f]{6}$/ // the card's background, like #ffd6e8
 const MAX = { tagline: 80, bio: 600, links: 12, label: 40, url: 300 }
 
 function link(raw, strict) {
@@ -20,7 +21,7 @@ function link(raw, strict) {
   return { platform: raw.platform, ...(label.trim() ? { label: label.trim() } : {}), url: url.href }
 }
 
-// raw: { tagline?, bio?, links?, avatar? } -> the same, cleaned (an empty field is left out), or undefined when nothing is left
+// raw: { tagline?, bio?, links?, background?, avatar? } -> the same, cleaned (an empty field is left out), or undefined when nothing is left
 export function cleanCard(raw, { strict = false } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     if (strict) throw new HttpError(400, 'bad_json')
@@ -45,6 +46,9 @@ export function cleanCard(raw, { strict = false } = {}) {
     const clean = links.map((item) => link(item, strict)).filter(Boolean)
     if (clean.length) card.links = clean
   }
+  const background = typeof raw.background === 'string' ? raw.background.trim().toLowerCase() : ''
+  if (COLOR.test(background)) card.background = background
+  else if (strict && raw.background) throw new HttpError(400, 'bad_background')
   if (typeof raw.avatar === 'string' && AVATAR_FILE.test(raw.avatar) && !strict) card.avatar = raw.avatar
   return Object.keys(card).length ? card : undefined
 }

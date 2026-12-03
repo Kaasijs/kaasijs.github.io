@@ -1,12 +1,12 @@
-// The index: one record per photo, in memory, kept on disk (and on the box, when writes are allowed) as /photos/meta/index.json.
+// The index: one record per photo, in memory, kept on disk (and on the box, when writes are allowed) as /website/photos/index.json.
 // It only caches what is inside the photo files, so it can always be rebuilt from the originals.
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isSafe } from '../ids.mjs'
+import { PHOTO_INDEX } from '../layout.mjs'
 import { lowerName } from '../policy.mjs'
 import { readSynced } from '../storage/synced.mjs'
 
-export const INDEX_FILE = '/photos/meta/index.json'
 export const byNewest = (a, b) => b.taken.localeCompare(a.taken) || a.id.localeCompare(b.id) // undated photos last, a stable order
 
 const TEXT = ['title', 'description', 'photographer', 'copyright', 'event', 'city', 'country', 'taken', 'camera', 'lens', 'settings']
@@ -44,7 +44,7 @@ export function createStore({ storage, dataDir }) {
 
     // the box's copy if it has one, else the local copy, else empty (the first sync then fills it)
     async load() {
-      const text = await readSynced(storage, INDEX_FILE, localFile)
+      const text = await readSynced(storage, PHOTO_INDEX, localFile)
       try {
         const data = JSON.parse(text ?? 'null')
         if (data?.v === 1 && Array.isArray(data.photos)) {
@@ -65,6 +65,6 @@ export function createStore({ storage, dataDir }) {
       await writeFile(part, snapshot())
       await rename(part, localFile)
     },
-    saveBox: () => storage.writeText(INDEX_FILE, snapshot()), // refused while WRITE_TO_BOX is off; no history copy, it is rebuildable
+    saveBox: () => storage.writeText(PHOTO_INDEX, snapshot()), // refused while WRITE_TO_BOX is off; no history copy, it is rebuildable
   }
 }

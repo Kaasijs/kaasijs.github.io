@@ -13,6 +13,7 @@ const WHY = {
   bad_tagline: 'the tagline is too long, or has more than one line',
   bad_bio: 'the biography is too long',
   bad_links: 'there are too many links',
+  bad_background: 'the background has to be a colour like #ffd6e8',
   bad_link: 'a link needs a platform and a full http(s) address',
   read_only: 'the server is in read-only mode (WRITE_TO_BOX is off)',
   registry_damaged: 'the people file on the box is damaged and needs a look',
@@ -26,11 +27,11 @@ const WHY = {
 }
 const why = (err) => WHY[err.code] ?? `could not save (${err.code})`
 
-const form = reactive({ tagline: '', bio: '', links: [] })
+const form = reactive({ tagline: '', bio: '', links: [], background: '' })
 const note = ref('')
 const busy = ref(false)
 watch(() => props.card, (card) => {
-  Object.assign(form, { tagline: card.tagline, bio: card.bio, links: card.links.map((link) => ({ platform: link.platform, label: link.label ?? '', url: link.url })) })
+  Object.assign(form, { tagline: card.tagline, bio: card.bio, background: card.background, links: card.links.map((link) => ({ platform: link.platform, label: link.label ?? '', url: link.url })) })
 }, { immediate: true })
 
 const addLink = () => form.links.push({ platform: PLATFORMS[0], label: '', url: '' })
@@ -46,7 +47,7 @@ async function run(job, done) {
   }
   busy.value = false
 }
-const save = () => run(() => api.admin.saveCard(props.card.name, { tagline: form.tagline, bio: form.bio, links: form.links.filter((link) => link.url.trim()) }), 'saved')
+const save = () => run(() => api.admin.saveCard(props.card.name, { tagline: form.tagline, bio: form.bio, background: form.background, links: form.links.filter((link) => link.url.trim()) }), 'saved')
 const upload = (event) => {
   const [file] = event.target.files
   event.target.value = ''
@@ -80,6 +81,14 @@ const removeAvatar = () => run(() => api.admin.removeAvatar(props.card.name), 'a
         <button class="chip add" type="button" :disabled="form.links.length >= MAX.links" @click="addLink">add a link</button>
       </div>
 
+      <div class="field">
+        <span>Background</span>
+        <div class="color">
+          <input type="color" :value="form.background || '#ffffff'" aria-label="Background colour" @input="form.background = $event.target.value" />
+          <button class="chip" type="button" :disabled="!form.background" @click="form.background = ''">no colour</button>
+        </div>
+      </div>
+
       <div class="actions">
         <button class="chip on" type="submit">save</button>
         <RouterLink class="chip" :to="`/card/${encodeURIComponent(card.name)}`">view card</RouterLink>
@@ -107,6 +116,8 @@ fieldset { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border
 .chip { justify-content: center; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; }
 .chip.on { background: var(--ink); color: var(--bg); }
 .add { justify-self: start; }
+.color { display: flex; align-items: center; gap: 10px; }
+.color input { width: 64px; height: 40px; padding: 2px; cursor: pointer; }
 .chip:disabled { opacity: 0.45; transform: none; cursor: not-allowed; }
 .actions, .avatar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .avatar { padding-top: 16px; border-top: 2px solid var(--line); }

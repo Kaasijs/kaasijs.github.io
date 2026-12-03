@@ -1,13 +1,14 @@
 // Shared by the tests: temp folders, JPEG fixtures, a mock Discord, and a whole app running in-process against a local folder
 // (standing in for the Storage Box). Nothing here needs the network, the box or real credentials.
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { createApp } from '../app.mjs'
 import { loadConfig } from '../config.mjs'
+import { folderFor } from '../layout.mjs'
 import { tagsFor } from '../photos/fields.mjs'
 import { createMetadata } from '../photos/metadata.mjs'
 import { createLocalStorage } from '../storage/local.mjs'
@@ -41,11 +42,24 @@ const BLANK = { title: '', description: '', photographer: '', copyright: '', eve
 
 // a JPEG in <root>/photos/originals with the given fields written into it (through the same code the editor will use)
 export async function addPhoto(root, metadata, name, fields = {}, look = {}) {
-  const file = path.join(root, 'photos', 'originals', `${name}.jpg`)
+  const file = path.join(root, 'website', 'photos', 'original', `${name}.jpg`)
   await makeJpeg(file, look)
   const keys = Object.keys(fields).map((key) => (key === 'private' || key === 'unlisted' ? 'visibility' : key)) // the flags are written as one field
   if (keys.length) await metadata.write(file, tagsFor({ ...BLANK, ...fields }, keys))
   return file
+}
+
+// One folder per person, like the box: /website/people/<folder>/person.json
+export async function writePeople(root, people) {
+  for (const person of people) await writeJson(root, `/website/people/${folderFor(person.name.toLowerCase(), new Set())}/person.json`, { ...person, name: person.name.toLowerCase() })
+}
+export async function readPeople(root) {
+  const dir = path.join(root, 'website', 'people')
+  const found = []
+  for (const folder of await readdir(dir).catch(() => [])) {
+    try { found.push(JSON.parse(await readFile(path.join(dir, folder, 'person.json'), 'utf8'))) } catch { /* a file that is missing or broken is not a person */ }
+  }
+  return found.sort((a, b) => a.name.localeCompare(b.name))
 }
 
 export async function writeJson(root, remote, data) {
@@ -58,6 +72,8 @@ export async function writeJson(root, remote, data) {
 export async function startDiscord() {
   let user = LUNA
   const codes = new Map()
+  const messages = []
+  const text = async (req) => { let body = ''; for await (const chunk of req) body += chunk; return body }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://discord.test')
     const reply = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
@@ -80,10 +96,21 @@ export async function startDiscord() {
       const who = codes.get(String(req.headers.authorization ?? '').replace('Bearer tok-', ''))
       return who ? reply(200, who) : reply(401, {})
     }
+    if (req.method === 'POST' && url.pathname === '/api/users/@me/channels') {
+      const { recipient_id } = JSON.parse(await text(req))
+      return reply(200, { id: `dm-${recipient_id}` })
+    }
+    const sent = /^\/api\/channels\/dm-(\d+)\/messages$/.exec(url.pathname)
+    if (req.method === 'POST' && sent) {
+      if (req.headers.authorization !== 'Bot test-bot') return reply(401, {})
+      messages.push({ to: sent[1], content: JSON.parse(await text(req)).content })
+      return reply(200, {})
+    }
     reply(404, {})
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   return {
+    messages, // what the bot sent: [{ to: Discord ID, content }]
     origin: `http://127.0.0.1:${server.address().port}`,
     as(next) { user = next },
     close() { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)) },
@@ -97,8 +124,8 @@ export async function startApp({ photos = [], people, access, env = {}, writeToB
   const data = await tmpdir()
   const metadata = createMetadata()
   for (const photo of photos) await addPhoto(root, metadata, photo.name, photo.fields)
-  if (people) await writeJson(root, '/photos/meta/people.json', people)
-  if (access) await writeJson(root, '/photos/meta/access.json', access)
+  if (people) await writePeople(root, people)
+  if (access) await writeJson(root, '/website/photos/access.json', access)
 
   const discord = await startDiscord()
   let handler = (req, res) => { res.writeHead(503); res.end() }

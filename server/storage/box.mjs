@@ -10,7 +10,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { StorageError } from '../errors.mjs'
 import { isSafe } from '../ids.mjs'
-import { parseLs, remotePath } from './paths.mjs'
+import { parseDirs, parseLs, remotePath } from './paths.mjs'
 
 const GONE = /No such file or directory|not found/i
 // ssh exits 255 when it could not connect or log in, and its own warnings can say "No such file or directory" (about a key it cannot open),
@@ -95,6 +95,14 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
     throw failure(res)
   }
 
+  // -> the names of the folders inside a folder, or null when it does not exist
+  async function dirs(dir) {
+    const res = await ssh(`ls -l --time-style=full-iso ${remotePath(dir)}`)
+    if (res.exitCode === 0) return parseDirs(res.stdout)
+    if (gone(res)) return null
+    throw failure(res)
+  }
+
   // Copies the named files into a local folder -> { ok, missing }. A missing file does not stop the others ("-get");
   // expect = { name: size } also counts a copy of the wrong size as missing.
   async function get(dir, names, toDir, expect = {}) {
@@ -135,6 +143,17 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
     const source = remotePath(from)
     const target = remotePath(to)
     await batch([`-mkdir "${path.posix.dirname(target)}"`, `rename "${source}" "${target}"`])
+  }
+
+  // Many moves in one sftp session: pairs of [from, to]. Target folders are created; the caller picks names that are not taken.
+  async function moveAll(pairs) {
+    if (!pairs.length) return
+    const jobs = pairs.map(([from, to]) => ({ from: remotePath(from), to: remotePath(to) }))
+    const folders = new Set(jobs.flatMap((job) => {
+      const parts = path.posix.dirname(job.to).split('/')
+      return parts.map((_, i) => parts.slice(0, i + 1).join('/'))
+    }))
+    await batch([...[...folders].map((folder) => `-mkdir "${folder}"`), ...jobs.map((job) => `rename "${job.from}" "${job.to}"`)])
   }
 
   // sha256 of files on the box -> Map(name -> hash); files that do not exist are left out
@@ -181,5 +200,5 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
     }
   }
 
-  return { stat, get, put, move, hashes, readText, writeText }
+  return { stat, dirs, get, put, move, moveAll, hashes, readText, writeText }
 }

@@ -38,7 +38,9 @@ export const photos = (params = {}) => call(`/api/photos?${query(params)}`) // t
 export const downloadUrl = (id) => `${API}/api/photos/${encodeURIComponent(id)}/download` // the original JPEG, as a file to save
 export const photo = (id) => call(`/api/photos/${encodeURIComponent(id)}`) // one photo for a link to it, unlisted ones too: { photo }
 
-export const card = (name) => call(`/api/cards/${encodeURIComponent(name)}`) // { card: { name, tagline, bio, links, avatar } }, for anyone
+export const card = (name) => call(`/api/cards/${encodeURIComponent(name)}`) // { card: { name, tagline, bio, links, background, avatar } }, for anyone
+
+export const headpets = (name) => call(`/api/cards/${encodeURIComponent(name)}/headpets`, { method: 'POST' }) // tells that person on Discord
 
 export const admin = {
   photo: (id) => call(`/api/admin/photos/${encodeURIComponent(id)}`), // { photo }

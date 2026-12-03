@@ -61,7 +61,7 @@ test('sort: the editor list comes newest first by default, and in the order aske
 })
 
 // ---- download ----------------------------------------------------------------------------------------------------------------------
-const original = (name) => readFile(path.join(ctx.root, 'photos', 'originals', `${name}.jpg`))
+const original = (name) => readFile(path.join(ctx.root, 'website', 'photos', 'original', `${name}.jpg`))
 const download = (id, cookie) => get(ctx, `/api/photos/${id}/download`, { cookie })
 
 test('download: the original file, exactly, for anyone who may see the photo', async () => {

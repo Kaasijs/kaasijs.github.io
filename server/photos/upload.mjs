@@ -1,5 +1,5 @@
 // Adding a photo from the admin page. One JPEG per request, as the raw body (Content-Type image/jpeg, the name in ?name=). It is
-// checked, marked private (nobody sees it until an admin has looked at it), put in /photos/originals under a name that is not taken
+// checked, marked private (nobody sees it until an admin has looked at it), put in /website/photos/original under a name that is not taken
 // (never over an existing file), confirmed on the box by its hash, and added to the index with its small copies.
 import { mkdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
@@ -10,9 +10,9 @@ import { fileToId, isSafe, SIZES, webName } from '../ids.mjs'
 import { similarTo } from './duplicates.mjs'
 import { recordFromTags, tagsFor } from './fields.mjs'
 import { sha256 } from './hash.mjs'
+import { ORIGINAL } from '../layout.mjs'
 
 export const MAX_UPLOAD = 40 * 1024 * 1024 // bytes per photo
-const ORIGINALS = '/photos/originals'
 
 // 'My holiday #1.JPG' -> 'My-holiday-1': the plain name a photo can have (see ids.mjs), without its extension
 export function baseName(raw) {
@@ -33,7 +33,7 @@ export function createUploader({ store, storage, metadata, queue, sync, saveBody
   let receiving = 0 // bodies arriving right now
 
   async function finish(file, base) {
-    const taken = new Set([...store.all().map((rec) => rec.id), ...((await storage.stat(ORIGINALS)) ?? []).map((row) => fileToId(row.name))])
+    const taken = new Set([...store.all().map((rec) => rec.id), ...((await storage.stat(ORIGINAL)) ?? []).map((row) => fileToId(row.name))])
     let id = base
     for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
     if (!isSafe(id)) throw new HttpError(400, 'bad_name')
@@ -47,8 +47,8 @@ export function createUploader({ store, storage, metadata, queue, sync, saveBody
     if (twin) throw new HttpError(409, 'duplicate', undefined, { of: twin.id })
     const { size } = await stat(file)
 
-    await storage.put([{ local: file, remote: `${ORIGINALS}/${name}` }])
-    if ((await storage.hashes(ORIGINALS, [name])).get(name) !== sha) throw new HttpError(502, 'upload_failed') // the box has something else: the next scan sorts it out
+    await storage.put([{ local: file, remote: `${ORIGINAL}/${name}` }])
+    if ((await storage.hashes(ORIGINAL, [name])).get(name) !== sha) throw new HttpError(502, 'upload_failed') // the box has something else: the next scan sorts it out
 
     await Promise.all(SIZES.map((width) => rm(path.join(dataDir, 'web', webName(id, width)), { force: true }))) // small copies of an older photo with this name
     await sync.ingestLocal(file, { name, size, stamp: null }, id) // stamp null: the next scan adopts the box's date

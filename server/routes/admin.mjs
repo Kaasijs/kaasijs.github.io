@@ -112,7 +112,7 @@ export function adminRoutes({ route, json, readJson, guardMutation, guardMember,
   route('GET', '/api/admin/people', (ctx) => {
     needAdmin(ctx)
     appendVary(ctx.res, 'Cookie')
-    json(ctx.res, 200, { people: knownPeople(store.all(), registry) })
+    json(ctx.res, 200, { people: knownPeople(store.all(), registry), problems: registry.problems })
   })
 
   // PUT /api/admin/people { name, discord? }: adds a person, or sets (or clears) the Discord ID of one we know. No delete, no rename.

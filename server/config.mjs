@@ -46,7 +46,11 @@ export function loadConfig(env = process.env) {
     clientSecret: need('DISCORD_CLIENT_SECRET'),
     api: env.DISCORD_API || 'https://discord.com/api', // overridden by the tests, which run a mock Discord
     authorize: env.DISCORD_AUTHORIZE_URL || 'https://discord.com/oauth2/authorize',
+    botToken: env.DISCORD_BOT_TOKEN || '', // optional: the bot that sends direct messages
   }
+
+  const headpetMinutes = Number(env.HEADPET_DM_MINUTES || 10) // at most one "you got headpets" message per person in this time
+  if (!(headpetMinutes >= 0)) problems.push('HEADPET_DM_MINUTES must be a number of at least 0')
 
   // LOCAL_STORAGE_DIR swaps the Storage Box for a folder (tests, offline development)
   const storageDir = env.LOCAL_STORAGE_DIR ? path.resolve(env.LOCAL_STORAGE_DIR) : ''
@@ -67,6 +71,7 @@ export function loadConfig(env = process.env) {
     sessionSecret,
     adminIds,
     discord: Object.freeze(discord),
+    headpetMinutes,
     dataDir: path.resolve(env.DATA_DIR || '.cache'),
     writeToBox: env.WRITE_TO_BOX === '1', // nothing is written to the Storage Box until this is switched on
     syncMinutes,

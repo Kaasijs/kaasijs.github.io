@@ -7,9 +7,9 @@ import path from 'node:path'
 import { HttpError } from '../errors.mjs'
 import { recordFromTags, tagsFor } from './fields.mjs'
 import { sha256 } from './hash.mjs'
+import { ORIGINAL } from '../layout.mjs'
 import { applyOps, tookTheChange, validateIds, validateOps } from './ops.mjs'
 
-const ORIGINALS = '/photos/originals'
 const DAY = 24 * 3600 * 1000
 const stamp = () => new Date().toISOString().replace(/[-:.]/g, '')
 
@@ -75,8 +75,8 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
   async function upload(ready) {
     let pending = ready
     for (let attempt = 0; attempt < 2 && pending.length; attempt++) {
-      await storage.put(pending.map((plan) => ({ local: plan.edited.file, remote: `${ORIGINALS}/${plan.rec.file}` }))).catch(() => {}) // judged by what arrived
-      const arrived = await storage.hashes(ORIGINALS, pending.map((plan) => plan.rec.file)).catch(() => null)
+      await storage.put(pending.map((plan) => ({ local: plan.edited.file, remote: `${ORIGINAL}/${plan.rec.file}` }))).catch(() => {}) // judged by what arrived
+      const arrived = await storage.hashes(ORIGINAL, pending.map((plan) => plan.rec.file)).catch(() => null)
       if (!arrived) { // the box went away mid-way: unknown, so the old record stays and the next scan decides what is really there
         pending.forEach((plan) => fail(plan, 'upload_unconfirmed'))
         return false
@@ -96,7 +96,7 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
     const dir = path.join(workDir, randomUUID())
     let keep = false
     try {
-      const onBox = await storage.hashes(ORIGINALS, jobs.map((plan) => plan.rec.file)) // throws when the box is unreachable: nothing has changed
+      const onBox = await storage.hashes(ORIGINAL, jobs.map((plan) => plan.rec.file)) // throws when the box is unreachable: nothing has changed
       for (const plan of jobs) {
         const hash = onBox.get(plan.rec.file)
         if (!hash) fail(plan, 'original_missing')
@@ -104,7 +104,7 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
       }
       const live = jobs.filter((plan) => plan.status === 'ok')
       if (!live.length) return
-      const { ok } = await storage.get(ORIGINALS, live.map((plan) => plan.rec.file), dir, Object.fromEntries(live.map((plan) => [plan.rec.file, plan.rec.size])))
+      const { ok } = await storage.get(ORIGINAL, live.map((plan) => plan.rec.file), dir, Object.fromEntries(live.map((plan) => [plan.rec.file, plan.rec.size])))
       for (const plan of live) if (!ok.includes(plan.rec.file)) fail(plan, 'download_failed')
       for (const plan of live.filter((p) => p.status === 'ok')) await editCopy(plan, dir)
       const ready = live.filter((plan) => plan.status === 'ok')

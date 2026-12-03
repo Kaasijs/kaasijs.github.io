@@ -9,6 +9,7 @@ import { createStore } from './photos/store.mjs'
 import { createSync } from './photos/sync.mjs'
 import { createTrash } from './photos/trash.mjs'
 import { createUploader } from './photos/upload.mjs'
+import { createNotifier } from './notify.mjs'
 import { createQueue } from './queue.mjs'
 import { createRegistry } from './registry.mjs'
 import { adminRoutes } from './routes/admin.mjs'
@@ -34,7 +35,8 @@ export function createApp(cfg, deps = {}) {
 
   publicRoutes(http, { cfg, store, registry, images, sync, storage })
   authRoutes(http, { cfg })
-  cardRoutes(http, { cfg, registry, queue, storage })
+  const notifier = createNotifier(cfg, { registry, log })
+  cardRoutes(http, { cfg, registry, queue, storage, notifier, store })
   adminRoutes(http, { cfg, store, registry, editor, sync, queue, trash, uploader })
 
   return {

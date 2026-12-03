@@ -1,16 +1,19 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { loadAvatar } from '../avatar.js'
+import * as api from '../api.js'
 import { startStage } from '../stage.js'
 
-const props = defineProps({ src: { type: String, default: '' } }) // someone's own GLB; without it, the site's avatar
+// src: someone's own GLB, or the site's avatar without it. owner: whose avatar it is, who gets a Discord message when it is petted.
+const props = defineProps({ src: { type: String, default: '' }, owner: { type: String, default: '' } })
+const tellOwner = () => { if (props.owner) api.headpets(props.owner).catch(() => {}) }
 const host = ref(null)
 const failed = ref(false) // no WebGL, or the model did not load: show the picture instead
 let stop
 
 onMounted(async () => {
   try {
-    stop = startStage(host.value, await loadAvatar(props.src))
+    stop = startStage(host.value, await loadAvatar(props.src), tellOwner)
   } catch (err) {
     console.error('[AvatarViewer]', err)
     failed.value = true

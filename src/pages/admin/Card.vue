@@ -14,7 +14,7 @@ const problem = ref('')
 
 async function load() {
   problem.value = ''
-  if (!name.value) return (problem.value = 'Your account is not in the people list, so it has no card yet.')
+  if (!name.value) return (problem.value = 'Your account is not linked to a person yet. Open the card of anyone from the people tab, or add your Discord ID there.')
   try { card.value = (await api.card(name.value)).card } catch { problem.value = 'That card could not be loaded.' }
 }
 </script>

@@ -14,8 +14,8 @@ async function setup(names = [], options = {}) {
   const root = await tmpdir()
   const data = await tmpdir()
   dirs.push(root, data)
-  await mkdir(path.join(root, 'photos', 'web'), { recursive: true })
-  for (const name of names) await writeFile(path.join(root, 'photos', 'web', name), `bytes of ${name}`)
+  await mkdir(path.join(root, 'website', 'photos', 'web'), { recursive: true })
+  for (const name of names) await writeFile(path.join(root, 'website', 'photos', 'web', name), `bytes of ${name}`)
   const storage = counted(createLocalStorage(root))
   return { root, data, storage, images: createImages({ storage, dataDir: data, ...options }) }
 }

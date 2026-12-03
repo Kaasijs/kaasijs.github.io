@@ -25,8 +25,8 @@ function shadowTexture() {
   return new THREE.CanvasTexture(canvas)
 }
 
-// Returns a function that stops everything again.
-export function startStage(host, { scene: model, animations, faces }) {
+// onPet runs each time the head starts getting pets. Returns a function that stops everything again.
+export function startStage(host, { scene: model, animations, faces }, onPet = () => {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.autoClear = false // the outline passes and the model are drawn into one frame, cleared by hand
@@ -127,7 +127,7 @@ export function startStage(host, { scene: model, animations, faces }) {
   const aim = { x: 0, y: 0 } // -1..1, from the head to the cursor
   const look = { yaw: 0, pitch: 0 } // neck and head
   const gaze = { yaw: 0, pitch: 0 } // eyes: quicker and a little wider than the head
-  const pet = { k: 0 } // how petted it is (0..1, eased)
+  const pet = { k: 0, on: false } // how petted it is (0..1, eased), and whether it is being petted right now
   const onMove = (e) => { if (pointer.inside) pointer.moved += Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y); pointer.x = e.clientX; pointer.y = e.clientY; pointer.inside = true; pointer.touch = e.pointerType === 'touch' }
   const onDown = (e) => { onMove(e); pointer.down = true; pointer.tap = PET.tap }
   const onUp = () => { pointer.down = false }
@@ -179,6 +179,8 @@ export function startStage(host, { scene: model, animations, faces }) {
     if (dt > 0) pointer.speed += (pointer.moved / dt - pointer.speed) * (1 - Math.exp(-dt / 0.15))
     pointer.moved = 0
     const petting = over && (pointer.touch ? pointer.down || pointer.tap > 0 : pointer.speed > PET.stroke) // a mouse has to stroke: resting on the head does nothing
+    if (petting && !pet.on) onPet()
+    pet.on = petting
     pet.k += ((petting ? 1 : 0) - pet.k) * (1 - Math.exp(-dt / PET.ease)) // back to idle in about 0.4s
     const calm = 1 - 0.7 * pet.k // it stops chasing the cursor and enjoys it
 

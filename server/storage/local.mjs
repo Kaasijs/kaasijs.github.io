@@ -30,6 +30,15 @@ export function createLocalStorage(root) {
     return rows.sort((a, b) => a.name.localeCompare(b.name))
   }
 
+  async function dirs(dir) {
+    try {
+      return (await readdir(abs(dir), { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
+    } catch (err) {
+      if (missing(err)) return null
+      throw new StorageError('storage_failed')
+    }
+  }
+
   async function get(dir, names, toDir, expect = {}) {
     names.forEach(assertName)
     await mkdir(toDir, { recursive: true })
@@ -67,6 +76,10 @@ export function createLocalStorage(root) {
     }
   }
 
+  async function moveAll(pairs) {
+    for (const [from, to] of pairs) await move(from, to)
+  }
+
   async function hashes(dir, names) {
     names.forEach(assertName)
     const found = new Map()
@@ -97,5 +110,5 @@ export function createLocalStorage(root) {
     await writeFile(abs(file), text)
   }
 
-  return { stat, get, put, move, hashes, readText, writeText }
+  return { stat, dirs, get, put, move, moveAll, hashes, readText, writeText }
 }

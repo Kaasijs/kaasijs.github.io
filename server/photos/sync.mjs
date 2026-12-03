@@ -1,4 +1,4 @@
-// Keeps the index in step with /photos/originals on the box: new photos are read and get their WebPs, changed files are re-read,
+// Keeps the index in step with /website/photos/original on the box: new photos are read and get their WebPs, changed files are re-read,
 // files that vanished are marked missing (never dropped). One run at a time; the work goes through the shared queue in batches,
 // so an edit never waits for a whole library to be read.
 import { randomUUID } from 'node:crypto'
@@ -9,9 +9,8 @@ import { dimsOf, makeWebps } from './derive.mjs'
 import { recordFromTags } from './fields.mjs'
 import { dhash } from './fingerprint.mjs'
 import { sha256 } from './hash.mjs'
+import { ORIGINAL, WEB } from '../layout.mjs'
 
-const ORIGINALS = '/photos/originals'
-const WEB = '/photos/web'
 const BATCH = 20 // photos downloaded and read per queue job
 const BOX_SAVE_EVERY = 10 // batches between copies of the index to the box, so an interrupted first run resumes
 
@@ -63,7 +62,7 @@ export function createSync({ storage, store, metadata, queue, images, dataDir, w
   async function ingest(rows, onBox) {
     const dir = path.join(dataDir, 'tmp', randomUUID())
     try {
-      const { ok } = await storage.get(ORIGINALS, rows.map((row) => row.name), dir, Object.fromEntries(rows.map((row) => [row.name, row.size])))
+      const { ok } = await storage.get(ORIGINAL, rows.map((row) => row.name), dir, Object.fromEntries(rows.map((row) => [row.name, row.size])))
       for (const row of rows) {
         const id = fileToId(row.name)
         try {
@@ -95,7 +94,7 @@ export function createSync({ storage, store, metadata, queue, images, dataDir, w
     status = { state: 'running', startedAt: new Date().toISOString(), finishedAt: null, total: 0, done: 0, skipped: [], errors: [] }
     let rows
     try {
-      rows = (await storage.stat(ORIGINALS)) ?? []
+      rows = (await storage.stat(ORIGINAL)) ?? []
     } catch (err) {
       offline(err)
       return

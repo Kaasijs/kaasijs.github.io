@@ -10,7 +10,7 @@ npm run build    # static site in dist/ (needs VITE_API_URL, see Going live)
 npm test         # the photo server's tests
 ```
 
-Both processes run while developing: the site asks the server for every photo. No Storage Box handy? Set `LOCAL_STORAGE_DIR` in `.env` to a plain folder with a `photos/originals/` inside and the server uses that instead.
+Both processes run while developing: the site asks the server for every photo. No Storage Box handy? Set `LOCAL_STORAGE_DIR` in `.env` to a plain folder with `website/photos/original/` inside and the server uses that instead.
 
 ## How it fits together
 
@@ -26,11 +26,23 @@ The photos never touch GitHub: the build refuses to ship if any end up in `dist/
 
 ## Photos
 
-The Storage Box holds `/photos/originals` (the JPGs, with their metadata inside), `/photos/web` (the WebP sizes the site loads) and `/photos/meta` (the index, the people registry, access lists and a `history/` of what was overwritten); duplicates you remove go to `/photos/trash`. The server never deletes anything on the box.
+The Storage Box is laid out like this (the paths are all in `server/layout.mjs`):
 
-**Adding photos:** copy JPGs into `/photos/originals` with any SFTP tool. The server finds them within `SYNC_MINUTES` (10 by default) or straight away with **rescan** in `/admin/gallery`, reads their metadata and makes the WebPs. Photo ids are the file names, so a replaced image needs a new file name.
+```
+/website/photos/original/      the JPGs, with their metadata inside
+/website/photos/web/           the WebP sizes the site loads
+/website/photos/index.json     a cache of the photos, rebuilt from the originals when missing
+/website/photos/access.json    who may see which private photo
+/website/people/<name>/        person.json (name, Discord ID, card) and the avatar .glb of that person
+/website/trash/                what you remove (duplicates, replaced avatars) is moved here
+/website/history/              the previous copy of every file the server overwrote
+```
 
-**Uploading photos:** in `/admin/gallery` press **upload photos** (or drop JPEGs on the page). Each file is checked, marked **private** (so nobody sees it until you have looked at it), put in `/photos/originals` under a name that is free (`holiday.jpg` becomes `holiday-2.jpg` when taken, nothing is ever overwritten), confirmed on the box by its hash and added to the library with its WebPs. The new photos are selected afterwards, so one edit can make them public and fill in their details. JPEG only, 40 MB per photo, one at a time; the same file twice is refused. Needs `WRITE_TO_BOX=1`.
+The server never deletes anything on the box. **Moving an older box** (the one with `/photos/...` and one `people.json`) is a one-time job, see *Moving the box to this layout* below.
+
+**Adding photos:** copy JPGs into `/website/photos/original` with any SFTP tool. The server finds them within `SYNC_MINUTES` (10 by default) or straight away with **rescan** in `/admin/gallery`, reads their metadata and makes the WebPs. Photo ids are the file names, so a replaced image needs a new file name.
+
+**Uploading photos:** in `/admin/gallery` press **upload photos** (or drop JPEGs on the page). Each file is checked, marked **private** (so nobody sees it until you have looked at it), put in `/website/photos/original` under a name that is free (`holiday.jpg` becomes `holiday-2.jpg` when taken, nothing is ever overwritten), confirmed on the box by its hash and added to the library with its WebPs. The new photos are selected afterwards, so one edit can make them public and fill in their details. JPEG only, 40 MB per photo, one at a time; the same file twice is refused. Needs `WRITE_TO_BOX=1`.
 
 **Who sees what**
 
@@ -52,7 +64,7 @@ Click a photo to edit it; the edit panel is always beside the grid, so the grid 
 
 - One form for one photo or many. Each field shows what the photos share, or a dash when they differ ("Title: -"). Only the fields you change are sent: a changed field is set on every selected photo; in a list (people, keywords) names you add are added to all and names you remove are removed from all, and a dimmed name (only some photos have it) can be clicked to give it to all.
 - One photo: **save** writes it. Several: the preview of what would change per photo follows your edits by itself and one **apply** button writes it. Changes go through in groups of 25 and the report lists anything that failed.
-- **download** (in the panel and in the photo popup) gives the original JPEG, untouched: any GPS position and other metadata in the file go with it, to anyone who may see the photo. **move to trash** moves the originals to `/photos/trash` on the box (nothing is deleted; move one back by hand and rescan to restore it).
+- **download** (in the panel and in the photo popup) gives the original JPEG, untouched: any GPS position and other metadata in the file go with it, to anyone who may see the photo. **move to trash** moves the originals to `/website/trash` on the box (nothing is deleted; move one back by hand and rescan to restore it).
 - Fields: title, description (also the alt text), photographer, date taken, event, copyright, people, keywords, city, country, favorite, visibility (public, unlisted or private) and access (only for private photos). Favorite is a star: gold when on, and only available for public photos (making a photo unlisted or private switches it off). People mentioned in a photo can always view it, even when it is private (shown under *private*). People's names are always lowercase: they are lowercased when read and when written, and a file on the box that still has capitals changes the next time its people are edited. Camera, lens and settings are read-only. People are suggested from the names found in the photos and in the registry.
 
 **Duplicates:** the *duplicates* filter next to *missing a title, date or people* shows only photos that have a copy, group by group (the same file, or look-alikes: resized, re-exported or edited copies), the biggest file first. Every photo has a fingerprint (64 bits made from its small WebP, filled in during a scan; photos without one are still compared by file) and two photos with at most 6 differing bits and the same shape count as look-alikes. Pick the copies and use **move to trash** in the edit panel.
@@ -69,9 +81,13 @@ Everyone in the people registry has a public card at `/card/<name>` (for example
 | a signed-in person in the registry | edit their own card in **admin > card** (`/admin/card`); open the editor (`/admin/gallery`) with only the photos they are tagged in (private ones too), and change their **visibility** (public, unlisted, private) |
 | an admin | everything, and edit any card via **admin > people > card** (`/admin/people/<name>/card`); only an admin adds or removes avatars |
 
-A person cannot see, count, search or change any other photo: for them it answers exactly like a photo that does not exist. A change to any field but visibility is refused (403) for the whole request, and they cannot use duplicates, uploads, trash, people, scans or avatars. Making a photo non-public also switches its favorite mark off (the server does that). Card data lives in `people.json` as an optional `card` on each entry (`{ "name", "discord"?, "card"?: { "tagline"?, "bio"?, "links"?, "avatar"? } }`), written like the rest of the registry (box first, old copy in `/photos/meta/history`). A server running the older code drops `card` the next time it saves a person, so deploy this version before filling in cards.
+A card can also have a **background** colour (`#rrggbb`), set in the card editor.
 
-An avatar is one self-contained, uncompressed `.glb` (glTF 2, textures inside, at most 10 MB, checked by its header and length), uploaded by an admin on the card editor. It is stored on the box in `/photos/avatars/<16 hex of its hash>.glb` (never overwritten; a removed or replaced one moves to `/photos/trash`) and shown on the card with the site's cel shading and outline. The head follows the cursor and is petted like the home avatar when the model has bones named `Head` and `Neck` and morph targets `Blink` and `Happy`; without them it just stands there.
+**Headpets.** Petting an avatar (the one on the home page is `kaasijs`'s, the one on a card is that person's) makes the Discord bot send that person a direct message, with the display name of whoever petted when they were signed in. Set `DISCORD_BOT_TOKEN` (the bot of the same Discord application) to switch it on; the person needs a `discord` ID in their `person.json`. At most one message per person every `HEADPET_DM_MINUTES` (10), and none for petting your own avatar.
+
+A person cannot see, count, search or change any other photo: for them it answers exactly like a photo that does not exist. A change to any field but visibility is refused (403) for the whole request, and they cannot use duplicates, uploads, trash, people, scans or avatars. Making a photo non-public also switches its favorite mark off (the server does that). Each person has their own folder, `/website/people/<name>/person.json`: `{ "name", "discord"?, "card"?: { "tagline"?, "bio"?, "links"?, "background"?, "avatar"? } }`, written box first with the old copy in `/website/history/people`. A file that cannot be read (a typo in it, say) only hides that one person: the people tab lists the file and what is wrong, and the server will not overwrite it until you have fixed it. Folder names are the person's name made safe for the box (`mo chi` becomes `mo-chi`).
+
+An avatar is one self-contained, uncompressed `.glb` (glTF 2, textures inside, at most 10 MB, checked by its header and length), uploaded by an admin on the card editor. It is stored in the person's folder as `avatar-<16 hex of its hash>.glb` (never overwritten; a removed or replaced one moves to `/website/trash`) and shown on the card with the site's cel shading and outline. The head follows the cursor and is petted like the home avatar when the model has bones named `Head` and `Neck` and morph targets `Blink` and `Happy`; without them it just stands there.
 
 ## Configuration
 
@@ -105,6 +121,15 @@ GitHub Pages cannot rewrite URLs, so the build copies `index.html` to `404.html`
 
 Public images are cached for 5 minutes, so a photo that just became private can linger in a cache for that long.
 
+## Moving the box to this layout
+
+Only needed once, for a box that still has `/photos/originals`, `/photos/meta/people.json` and so on. Everything is **moved** (nothing is copied or deleted), every move is written to a manifest, and a dry run comes first.
+
+1. Stop the photo server (the dev one, and the container on the home server): the old and the new layout must never be used at the same time.
+2. `npm run migrate-box` shows what would move and which people it found. It also repairs a missing comma in the old people file and tells you about Discord IDs that are not IDs (like a leftover `YOUR_DISCORD_USER_ID`).
+3. `npm run migrate-box -- --apply` does it (`WRITE_TO_BOX=1` in `.env`). The manifest is saved in `DATA_DIR` and in `/website/history`.
+4. Start the **new** server version. To go back: `npm run migrate-box -- --undo <manifest.json> --apply`, and start the old one.
+
 ## Where things live
 
 | | |
@@ -117,6 +142,7 @@ Public images are cached for 5 minutes, so a photo that just became private can 
 | `src/styles/base.css` | design tokens (colours, shadows, radius), shared `.chip` and `.card`, page transition |
 | `src/avatar.js`, `src/stage.js`, `src/components/AvatarViewer.vue` | the 3D avatar: materials, then lighting, outline and framing |
 | `public/assets/`, `public/profiles/` | fonts, logo, backgrounds, avatar model and textures, profile pictures |
+| `server/layout.mjs`, `scripts/migrate-box.mjs` | every path on the Storage Box in one file, and the one-time move from the old layout |
 | `scripts/check-dist.mjs` | runs after every build and fails it if a photo or its details are in `dist/` |
 
 ## Install on the home server (Docker)
@@ -139,6 +165,6 @@ kaasijs.github.io forwards to https://kaasijs.com, so keep Caddy pointing kaasij
 - **Logs and health:** `docker compose logs -f api`; `docker compose ps` shows the healthcheck. A failed Storage Box login is logged with a plain-words hint and shown in the editor.
 - **Change settings:** edit `/opt/website/.env`, then `docker compose up -d --force-recreate api`. A new `SESSION_SECRET` signs everyone out.
 - **Backups:** the box is the master copy. The `data` volume only holds the WebP cache, the index and edit backups (kept 30 days); losing it costs a rescan, not photos.
-- **New photos:** copy them into `/photos/originals` on the box; they appear within 10 minutes, or at once with *rescan* in `/admin/gallery`.
+- **New photos:** copy them into `/website/photos/original` on the box; they appear within 10 minutes, or at once with *rescan* in `/admin/gallery`.
 - **Building the images yourself:** `docker build -f docker/api.Dockerfile -t ghcr.io/kaasijs/kaasijs-api .`, the same for web with `docker/web.Dockerfile`, then `docker push`. The site's api address is baked in from `.env.production` (override with `--build-arg VITE_API_URL=...`).
 - To try everything locally, `docker compose up -d --build` in the project folder uses `docker-compose.yml`.

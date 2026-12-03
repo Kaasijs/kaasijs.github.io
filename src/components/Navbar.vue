@@ -13,7 +13,7 @@ const open = ref(false) // the menu on a phone
 const accountOpen = ref(false) // the small menu under the profile picture
 const account = ref(null)
 const inAdmin = computed(() => route.path.startsWith('/admin'))
-const shown = computed(() => (inAdmin.value ? adminLinks.filter((link) => (link.id === 'admin-people' ? viewer.value?.admin : link.id === 'admin-card' ? viewer.value?.person : true)) : links)) // all of them, always: the one for this page is only grayed, so nothing moves
+const shown = computed(() => (inAdmin.value ? adminLinks.filter((link) => (link.id === 'admin-people' ? viewer.value?.admin : true)) : links)) // all of them, always: the one for this page is only grayed, so nothing moves
 watch(() => route.fullPath, () => { open.value = false; accountOpen.value = false })
 
 // the account menu closes on a click anywhere else and on Escape

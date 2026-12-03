@@ -3,9 +3,9 @@ import { reactive, ref } from 'vue'
 import * as api from '../../api.js'
 import ProfilePic from '../ProfilePic.vue'
 
-// The people the site knows: everyone in the registry plus every name found in photos. A Discord ID is what makes a person
-// "someone" when they sign in: that is how they get to see private photos they are in. Names cannot be renamed or removed here.
-const props = defineProps({ people: { type: Array, required: true } })
+// The people the site knows: everyone in the registry plus every name found in photos. Everyone can have a card. A Discord ID is only
+// for signing in: that is how a person edits their own card and sees the private photos they are in. Names cannot be renamed or removed here.
+const props = defineProps({ people: { type: Array, required: true }, problems: { type: Array, default: () => [] } })
 const emit = defineEmits(['saved'])
 
 const WHY = {
@@ -17,6 +17,7 @@ const WHY = {
   busy: 'the server is busy: try again in a moment',
   offline: 'the photo server cannot be reached',
   sign_in: 'you are signed out: sign in again',
+  person_file_damaged: 'the file of that person on the box needs fixing first (see above)',
   forbidden_origin: 'this page is not allowed to change people',
 }
 const drafts = reactive({}) // name -> the Discord ID as typed
@@ -57,6 +58,11 @@ async function add() {
       Paste a person's Discord user ID to let them see the private photos they are in. In Discord, turn on Developer Mode (settings, advanced), then right-click them and choose Copy User ID.
     </p>
 
+    <div v-if="problems.length" class="card problems" role="alert">
+      <b>These people could not be read, so they are left out until the file is fixed:</b>
+      <p v-for="problem in problems" :key="problem.folder"><code>/website/people/{{ problem.folder }}/person.json</code> {{ problem.message }}</p>
+    </div>
+
     <form class="card add" @submit.prevent="add">
       <input v-model="fresh.name" type="text" placeholder="name" aria-label="Name" maxlength="100" required />
       <input v-model="fresh.discord" type="text" inputmode="numeric" placeholder="Discord user ID (optional)" aria-label="Discord user ID" />
@@ -82,7 +88,7 @@ async function add() {
           @keydown.enter.prevent="save(person)"
         />
         <button class="chip" type="button" :disabled="unchanged(person)" @click="save(person)">{{ person.registered ? 'save' : 'add to registry' }}</button>
-        <RouterLink v-if="person.registered" class="chip" :to="`/admin/people/${encodeURIComponent(person.name)}/card`">card</RouterLink>
+        <RouterLink class="chip" :to="`/admin/people/${encodeURIComponent(person.name)}/card`">card</RouterLink>
         <span class="note" aria-live="polite">{{ notes[person.name] }}</span>
       </li>
     </ul>
@@ -92,6 +98,8 @@ async function add() {
 <style scoped>
 .help { max-width: 64ch; margin: 0 0 20px; color: var(--ink-soft); }
 .card:hover { transform: none; } /* these boxes hold forms: no tilt */
+.problems { display: grid; gap: 6px; margin-bottom: 20px; padding: 16px 20px; border: 2px solid var(--ink); }
+.problems p { margin: 0; overflow-wrap: anywhere; }
 .add { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; padding: 16px 20px; }
 .add input { flex: 1 1 200px; }
 ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }

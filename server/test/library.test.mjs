@@ -24,8 +24,8 @@ async function picture(seed, width = 400, height = 300) {
   return sharp(data, { raw: { width, height, channels: 3 } }).jpeg({ quality: 90 }).toBuffer()
 }
 const put = async (ctx, name, buffer) => {
-  await mkdir(path.join(ctx.root, 'photos', 'originals'), { recursive: true })
-  await writeFile(path.join(ctx.root, 'photos', 'originals', name), buffer)
+  await mkdir(path.join(ctx.root, 'website', 'photos', 'original'), { recursive: true })
+  await writeFile(path.join(ctx.root, 'website', 'photos', 'original', name), buffer)
 }
 
 const rec = (over) => ({ id: 'x', status: 'ok', sha: 's', dh: '', w: 400, h: 300, size: 10, ...over })
@@ -85,7 +85,7 @@ before(async () => {
   await put(ctx, 'orig.jpg', await picture(1))
   await put(ctx, 'small.jpg', await picture(1, 200, 150))
   await put(ctx, 'other.jpg', await picture(2))
-  await copyFile(path.join(ctx.root, 'photos', 'originals', 'orig.jpg'), path.join(ctx.root, 'photos', 'originals', 'copy.jpg'))
+  await copyFile(path.join(ctx.root, 'website', 'photos', 'original', 'orig.jpg'), path.join(ctx.root, 'website', 'photos', 'original', 'copy.jpg'))
   await ctx.app.sync.run()
   admin = (await login(ctx, ADMIN)).cookie
   luna = (await login(ctx, LUNA)).cookie
@@ -160,10 +160,10 @@ test('upload: the photo is added private under a free name, with its small copie
   const { photo, similar } = await res.json()
   assert.deepEqual([photo.id, photo.file, photo.visibility, photo.status, similar], ['My-photo-1', 'My-photo-1.jpg', 'private', 'ok', []])
 
-  const onBox = path.join(ctx.root, 'photos', 'originals', 'My-photo-1.jpg')
+  const onBox = path.join(ctx.root, 'website', 'photos', 'original', 'My-photo-1.jpg')
   const tags = recordFromTags(await ctx.metadata.read(onBox), { id: 'x', file: 'x', size: 0, stamp: null, sha: '', w: 0, h: 0 })
   assert.deepEqual([tags.private, tags.favorite, tags.unlisted], [true, false, false], 'marked private inside the file')
-  assert.deepEqual((await readdir(path.join(ctx.root, 'photos', 'web'))).filter((n) => n.startsWith('My-photo-1')).sort(), ['My-photo-1-1200.webp', 'My-photo-1-2400.webp', 'My-photo-1-480.webp'])
+  assert.deepEqual((await readdir(path.join(ctx.root, 'website', 'photos', 'web'))).filter((n) => n.startsWith('My-photo-1')).sort(), ['My-photo-1-1200.webp', 'My-photo-1-2400.webp', 'My-photo-1-480.webp'])
   assert.equal(ctx.app.store.get('My-photo-1').dh.length, 16)
   assert.deepEqual(await readdir(path.join(ctx.data, 'tmp')), [], 'no temp copy left behind')
 
@@ -186,7 +186,7 @@ test('upload: a name that is taken gets a number, the same file twice is refused
   assert.deepEqual(await again.json(), { error: 'duplicate', of: 'My-photo-1-2' })
   assert.equal(ctx.app.store.get('again'), undefined)
 
-  const raw = await call('POST', '/api/admin/upload?name=orig-again.jpg', { cookie: admin, body: await readFile(path.join(ctx.root, 'photos', 'originals', 'orig.jpg')), type: 'image/jpeg' })
+  const raw = await call('POST', '/api/admin/upload?name=orig-again.jpg', { cookie: admin, body: await readFile(path.join(ctx.root, 'website', 'photos', 'original', 'orig.jpg')), type: 'image/jpeg' })
   assert.deepEqual([raw.status, (await raw.json()).of], [409, 'copy'], 'a file already scanned in is recognised too')
 
   const resized = await (await call('POST', '/api/admin/upload?name=resized.jpg', { cookie: admin, body: await picture(6, 150, 100), type: 'image/jpeg' })).json()
@@ -203,11 +203,11 @@ test('trash: an original moves to /photos/trash and leaves the library, and noth
   const { results } = await (await call('POST', '/api/admin/trash', { body, cookie: admin })).json()
   assert.deepEqual(results, [{ id: 'copy', status: 'ok' }, { id: 'nothing', status: 'error', error: 'not_found' }])
   assert.equal(ctx.app.store.get('copy'), undefined)
-  assert.equal((await readdir(path.join(ctx.root, 'photos', 'originals'))).includes('copy.jpg'), false)
-  const trashed = await readdir(path.join(ctx.root, 'photos', 'trash'))
+  assert.equal((await readdir(path.join(ctx.root, 'website', 'photos', 'original'))).includes('copy.jpg'), false)
+  const trashed = await readdir(path.join(ctx.root, 'website', 'trash'))
   assert.equal(trashed.length, 1)
   assert.match(trashed[0], /^copy\.\d{8}T\d{9}Z\.jpg$/)
-  assert.deepEqual((await readFile(path.join(ctx.root, 'photos', 'trash', trashed[0]))).length > 0, true, 'the file is there, not deleted')
+  assert.deepEqual((await readFile(path.join(ctx.root, 'website', 'trash', trashed[0]))).length > 0, true, 'the file is there, not deleted')
   assert.equal((await get(ctx, '/img/copy-480.webp', { cookie: admin })).status, 404)
 
   const { items } = await (await call('GET', '/api/admin/photos?duplicates=1', { cookie: admin })).json()

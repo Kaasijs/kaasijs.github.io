@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "edit": "node server/index.mjs",
     "reindex": "node server/index.mjs --rebuild",
+    "migrate-box": "node scripts/migrate-box.mjs",
     "test": "node --test \"server/**/*.test.mjs\""
   },
   "dependencies": {

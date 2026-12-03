@@ -5,7 +5,7 @@ import path from 'node:path'
 import test, { after, before } from 'node:test'
 import { seal } from '../auth/session.mjs'
 import { StorageError } from '../errors.mjs'
-import { ADMIN, LUNA, MOCHI, STRANGER, cookiesOf, counted, get, login, startApp, writeJson } from './helpers.mjs'
+import { ADMIN, LUNA, MOCHI, STRANGER, cookiesOf, counted, get, login, startApp, writeJson, writePeople } from './helpers.mjs'
 
 const PHOTOS = [
   { name: 'a-public', fields: { title: 'Public one', people: ['Luna'], tags: ['EF30'], city: 'Hamburg', country: 'Germany', taken: '2026-11-30T10:00:00' } },
@@ -296,7 +296,7 @@ test('hand edits to the registry on the box apply at the next refresh, and an un
     const rev = c.app.registry.rev
     await c.app.refresh()
     assert.equal(c.app.registry.rev, rev, 'nothing changed, so cached lists stay valid')
-    await writeJson(c.root, '/photos/meta/people.json', [...PEOPLE.filter((p) => p.name !== 'Rooni'), { name: 'Rooni', discord: rooni.id }])
+    await writePeople(c.root, [{ name: 'Rooni', discord: rooni.id }])
     await c.app.refresh()
     assert.ok(c.app.registry.rev > rev)
     assert.deepEqual(ids(await (await get(c, '/api/photos', { cookie })).json()), ['a-public', 'd-private-granted'], 'tagged in that photo, now known by Discord ID')
@@ -305,12 +305,12 @@ test('hand edits to the registry on the box apply at the next refresh, and an un
   }
 })
 
-test('a damaged registry file hides private photos from everyone but admins instead of showing them', async () => {
+test('a damaged person file hides that person, and so their private photos, from everyone but admins instead of showing them', async () => {
   const c = await startApp({ photos: PHOTOS, people: PEOPLE })
   try {
-    await writeFile(path.join(c.root, 'photos', 'meta', 'people.json'), '{ this is not json')
+    await writeFile(path.join(c.root, 'website', 'people', 'luna', 'person.json'), '{ this is not json')
     await c.app.refresh()
-    assert.equal(c.app.registry.damaged, true)
+    assert.deepEqual(c.app.registry.problems.map((p) => p.folder), ['luna'])
     const { cookie } = await login(c, LUNA)
     assert.deepEqual(ids(await (await get(c, '/api/photos', { cookie })).json()), ['a-public'])
     assert.equal((await get(c, '/img/b-private-luna-480.webp', { cookie })).status, 404)
@@ -361,8 +361,8 @@ test('an unreachable box: an empty server says so, a server with an index keeps 
 test('an image that is not on disk is fetched from the box once, then kept', async () => {
   const c = await startApp({ photos: PHOTOS.slice(0, 2), writeToBox: true })
   try {
-    assert.ok((await readdir(path.join(c.root, 'photos', 'web'))).includes('a-public-480.webp'), 'the first sync put the WebPs on the box')
-    assert.ok((await readdir(path.join(c.root, 'photos', 'meta'))).includes('index.json'), 'and the index')
+    assert.ok((await readdir(path.join(c.root, 'website', 'photos', 'web'))).includes('a-public-480.webp'), 'the first sync put the WebPs on the box')
+    assert.ok((await readdir(path.join(c.root, 'website', 'photos'))).includes('index.json'), 'and the index')
     await rm(path.join(c.data, 'web'), { recursive: true })
     const res = await get(c, '/img/a-public-1200.webp')
     assert.equal(res.status, 200)

@@ -5,7 +5,7 @@ import test from 'node:test'
 import { StorageError } from '../errors.mjs'
 import { createBoxStorage } from '../storage/box.mjs'
 import { guardWrites } from '../storage/index.mjs'
-import { parseLs, remotePath } from '../storage/paths.mjs'
+import { parseDirs, parseLs, remotePath } from '../storage/paths.mjs'
 import { cleanup, tmpdir } from './helpers.mjs'
 
 // what `ls -l --time-style=full-iso` printed on the real box
@@ -81,7 +81,7 @@ test('box: the adapter can list, read, copy, hash and overwrite, and has no way 
   const tmp = await tmpdir()
   t.after(() => cleanup(tmp))
   const storage = createBoxStorage(BOX, { exec: fakeBox().exec, tmpDir: tmp })
-  assert.deepEqual(Object.keys(storage).sort(), ['get', 'hashes', 'move', 'put', 'readText', 'stat', 'writeText'])
+  assert.deepEqual(Object.keys(storage).sort(), ['dirs', 'get', 'hashes', 'move', 'moveAll', 'put', 'readText', 'stat', 'writeText'])
 })
 
 test('box: stat asks for stable time stamps, and a missing folder is null rather than an error', async (t) => {
@@ -272,4 +272,18 @@ test('box: with WRITE_TO_BOX off nothing can be written, but reading still works
   assert.equal(fake.calls.filter((c) => c.file === 'sftp').length, 0)
   const open = createBoxStorage(BOX, { exec: fake.exec, tmpDir: tmp })
   assert.equal(guardWrites(open, true), open)
+})
+
+test('box: folders come from the same listing, and many moves go through one sftp session', async (t) => {
+  assert.deepEqual(parseDirs(REAL_LS), ['sub'], 'plain folders only: no files, links or "total"')
+  const tmp = await tmpdir()
+  t.after(() => cleanup(tmp))
+  const fake = fakeBox(new Map([['website/a.jpg', Buffer.from('a')], ['website/b.jpg', Buffer.from('b')]]))
+  const storage = createBoxStorage(BOX, { exec: fake.exec, tmpDir: tmp })
+  assert.deepEqual(await storage.dirs('/website'), ['sub'])
+  await storage.moveAll([['/website/a.jpg', '/website/photos/original/a.jpg'], ['/website/b.jpg', '/website/photos/original/b.jpg']])
+  assert.equal(fake.calls.filter((c) => c.file === 'sftp').length, 1)
+  assert.deepEqual([...fake.remote.keys()].sort(), ['website/photos/original/a.jpg', 'website/photos/original/b.jpg'])
+  const batch = fake.calls.find((c) => c.file === 'sftp').batch
+  assert.deepEqual(batch.filter((l) => l.startsWith('-mkdir')), ['-mkdir "website"', '-mkdir "website/photos"', '-mkdir "website/photos/original"'])
 })

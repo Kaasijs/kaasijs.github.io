@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import test, { after, before } from 'node:test'
-import { ADMIN, LUNA, MOCHI, STRANGER, addPhoto, get, login, startApp } from './helpers.mjs'
+import { ADMIN, LUNA, MOCHI, STRANGER, addPhoto, get, login, readPeople, startApp } from './helpers.mjs'
 
 const PHOTOS = [
   { name: 'a-public', fields: { title: 'Public one', people: ['Luna'], tags: ['EF30'], city: 'Hamburg', country: 'Germany', taken: '2026-11-30T10:00:00' } },
@@ -260,8 +260,7 @@ test('people: adding someone, setting their Discord ID, clearing it', async () =
     assert.deepEqual(added, { person: { name: 'zed', discord: '777777777777777777', photos: 0, registered: true } })
     const nova = await json(await put({ name: 'nova' })) // seen in a photo: the registry keeps the spelling it is given first
     assert.deepEqual(nova.person, { name: 'nova', photos: 1, registered: true })
-    const file = path.join(c.root, 'photos', 'meta', 'people.json')
-    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).map((p) => p.name), ['luna', 'mochi', 'nova', 'rooni', 'zed'])
+    assert.deepEqual((await readPeople(c.root)).map((p) => p.name), ['luna', 'mochi', 'nova', 'rooni', 'zed'])
     const cleared = await json(await put({ name: 'ZED', discord: null }))
     assert.deepEqual(cleared.person, { name: 'zed', photos: 0, registered: true }, 'same person, same name, no ID')
 
@@ -304,7 +303,7 @@ test('sync: the editor can start a scan and ask how it is going', async () => {
     assert.equal(idle.state, 'idle')
 
     await addPhoto(c.root, c.metadata, 'g-added-later', { title: 'later', taken: '2026-10-01T10:00:00' })
-    await writeFile(path.join(c.root, 'photos', 'originals', 'bad name.jpg'), 'x')
+    await writeFile(path.join(c.root, 'website', 'photos', 'original', 'bad name.jpg'), 'x')
     const started = await call(c, 'POST', '/api/admin/sync', { cookie, body: {} })
     assert.equal(started.status, 202)
     assert.ok(['running', 'idle'].includes((await json(started)).state))

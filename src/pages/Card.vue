@@ -41,8 +41,8 @@ watch(() => route.params.name, load, { immediate: true })
       <button class="chip" type="button" @click="load(route.params.name)">try again</button>
     </section>
 
-    <section v-else class="profile" :class="{ with3d: avatar }">
-      <div v-if="avatar" class="stage"><AvatarViewer :key="own" class="viewer" :src="own" /></div>
+    <section v-else class="profile" :class="{ with3d: avatar, tinted: card.background }" :style="{ '--tint': card.background }">
+      <div v-if="avatar" class="stage"><AvatarViewer :key="own" class="viewer" :src="own" :owner="card.name" /></div>
       <div class="about card">
         <ProfilePic v-if="!avatar" :name="card.name" class="pic" />
         <h1>{{ card.name }}</h1>
@@ -64,6 +64,7 @@ watch(() => route.params.name, load, { immediate: true })
 .profile { display: grid; gap: 24px; max-width: 760px; margin: 0 auto; }
 .profile.with3d { grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); max-width: 1100px; align-items: start; }
 .profile.with3d .links { grid-column: 1 / -1; }
+.profile.tinted { padding: 24px; border-radius: var(--radius); background: var(--tint); }
 .stage { --avatar-x: 0.5; --avatar-crop: 0.3; position: relative; height: min(70svh, 560px); }
 .viewer { position: absolute; inset: 0; }
 .about { display: grid; justify-items: start; gap: 10px; padding: 28px 32px; }

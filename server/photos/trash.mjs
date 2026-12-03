@@ -1,14 +1,13 @@
-// Taking photos out of the library without deleting anything: the original is moved on the box from /photos/originals to
-// /photos/trash (under a name that cannot clash), and the photo leaves the index. Meant for duplicates; to get one back, move the
+// Taking photos out of the library without deleting anything: the original is moved on the box from /website/photos/original to
+// /website/trash (under a name that cannot clash), and the photo leaves the index. Meant for duplicates; to get one back, move the
 // file back by hand and rescan.
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { HttpError } from '../errors.mjs'
 import { SIZES, webName } from '../ids.mjs'
+import { ORIGINAL, TRASH } from '../layout.mjs'
 import { validateIds } from './ops.mjs'
 
-const ORIGINALS = '/photos/originals'
-const TRASH = '/photos/trash'
 const stamp = () => new Date().toISOString().replace(/[-:.]/g, '')
 
 export function createTrash({ store, registry, storage, queue, dataDir, writeToBox }) {
@@ -16,7 +15,7 @@ export function createTrash({ store, registry, storage, queue, dataDir, writeToB
     const rec = store.get(id)
     if (!rec) return { id, status: 'error', error: 'not_found' }
     try {
-      if (rec.status !== 'missing') await storage.move(`${ORIGINALS}/${rec.file}`, `${TRASH}/${id}.${stamp()}${path.extname(rec.file).toLowerCase()}`)
+      if (rec.status !== 'missing') await storage.move(`${ORIGINAL}/${rec.file}`, `${TRASH}/${id}.${stamp()}${path.extname(rec.file).toLowerCase()}`)
     } catch (err) {
       return { id, status: 'error', error: err?.code === 'not_found' ? 'original_missing' : 'move_failed' }
     }

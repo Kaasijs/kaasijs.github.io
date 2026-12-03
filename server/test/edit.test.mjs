@@ -7,7 +7,7 @@ import { StorageError } from '../errors.mjs'
 import { applyOps, validateIds, validateOps } from '../photos/ops.mjs'
 import { recordFromTags } from '../photos/fields.mjs'
 import { sha256 } from '../photos/hash.mjs'
-import { ADMIN, LUNA, MOCHI, counted, get, login, startApp } from './helpers.mjs'
+import { ADMIN, LUNA, MOCHI, counted, get, login, readPeople, startApp } from './helpers.mjs'
 
 const rec = (over = {}) => ({
   id: 'x', status: 'ok', title: 'T', description: '', photographer: '', copyright: '', event: '', city: '', country: '',
@@ -122,7 +122,7 @@ const PHOTOS = [
   { name: 'd', fields: { title: 'D', taken: '2026-11-27T10:00:00' } },
 ]
 const PEOPLE = [{ name: 'Luna', discord: LUNA.id }, { name: 'Mochi', discord: MOCHI.id }]
-const original = (ctx, name) => path.join(ctx.root, 'photos', 'originals', `${name}.jpg`)
+const original = (ctx, name) => path.join(ctx.root, 'website', 'photos', 'original', `${name}.jpg`)
 const tagsOf = async (ctx, name) => recordFromTags(await ctx.metadata.read(original(ctx, name)), { id: name, file: `${name}.jpg`, size: 0, stamp: null, sha: '', w: 0, h: 0 })
 
 // tweakBox(box): change how the counted storage behaves (make something fail or go missing)
@@ -200,11 +200,11 @@ test('edit: three photos are changed, and only those three, safely and with one 
 
     // exactly one index write, uploads of originals only (no WebPs), and the history of nothing that did not change
     const writes = ctx.box.calls.filter((c) => c.name === 'writeText')
-    assert.deepEqual(writes.map((c) => c.args[0]), ['/photos/meta/index.json'])
+    assert.deepEqual(writes.map((c) => c.args[0]), ['/website/photos/index.json'])
     const uploaded = ctx.box.calls.filter((c) => c.name === 'put').flatMap((c) => c.args[0].map((i) => i.remote))
-    assert.deepEqual(uploaded.sort(), ['/photos/originals/a.jpg', '/photos/originals/b.jpg', '/photos/originals/c.jpg'])
+    assert.deepEqual(uploaded.sort(), ['/website/photos/original/a.jpg', '/website/photos/original/b.jpg', '/website/photos/original/c.jpg'])
     assert.equal(ctx.box.calls.filter((c) => c.name === 'get').length, 1, 'one download session for all three')
-    const index = JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'index.json'), 'utf8'))
+    const index = JSON.parse(await readFile(path.join(ctx.root, 'website', 'photos', 'index.json'), 'utf8'))
     assert.equal(index.photos.find((p) => p.id === 'b').private, true)
 
     // and a scan afterwards finds nothing to read again
@@ -242,17 +242,17 @@ test('edit: who a photo is shared with is saved in access.json, with the old cop
     await ctx.app.sync.run()
     await edit(ctx, ['b', 'd'], [{ field: 'visibility', mode: 'set', value: 'private' }, { field: 'access', mode: 'add', value: ['Mochi'] }])
     assert.deepEqual(await visible(), ['a', 'b', 'c', 'd'], 'Mochi is tagged in c and has access to b and d')
-    const access = JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8'))
+    const access = JSON.parse(await readFile(path.join(ctx.root, 'website', 'photos', 'access.json'), 'utf8'))
     assert.deepEqual(access, { b: ['mochi'], d: ['mochi'] })
-    assert.equal(ctx.box.calls.filter((c) => c.name === 'writeText' && c.args[0] === '/photos/meta/access.json').length, 1, 'one write for both photos')
+    assert.equal(ctx.box.calls.filter((c) => c.name === 'writeText' && c.args[0] === '/website/photos/access.json').length, 1, 'one write for both photos')
     assert.deepEqual(ctx.app.registry.accessNamesOf('b'), ['mochi'])
 
     await edit(ctx, ['d'], [{ field: 'access', mode: 'remove', value: ['mochi'] }])
     assert.deepEqual(await visible(), ['a', 'b', 'c'])
-    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8')), { b: ['mochi'] }, 'an empty list leaves no entry')
-    const history = await readdir(path.join(ctx.root, 'photos', 'meta', 'history'))
+    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'website', 'photos', 'access.json'), 'utf8')), { b: ['mochi'] }, 'an empty list leaves no entry')
+    const history = await readdir(path.join(ctx.root, 'website', 'history'))
     assert.equal(history.filter((n) => n.startsWith('access.')).length, 1, 'the first write had nothing before it; the second kept the first')
-    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'history', history.find((n) => n.startsWith('access.'))), 'utf8')), { b: ['mochi'], d: ['mochi'] })
+    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'website', 'history', history.find((n) => n.startsWith('access.'))), 'utf8')), { b: ['mochi'], d: ['mochi'] })
   } finally {
     await ctx.close()
   }
@@ -267,7 +267,7 @@ test('edit: a change to who may see a photo does not touch the photo file', asyn
     assert.equal(await sha256(original(ctx, 'a')), sha)
     for (const name of ['get', 'hashes']) assert.equal(ctx.box.calls.filter((c) => c.name === name).length, 0, name)
     assert.deepEqual(ctx.box.calls.filter((c) => c.name === 'put').length, 0)
-    assert.equal(ctx.box.calls.some((c) => c.name === 'writeText' && c.args[0] === '/photos/meta/index.json'), false, 'the index does not hold access lists')
+    assert.equal(ctx.box.calls.some((c) => c.name === 'writeText' && c.args[0] === '/website/photos/index.json'), false, 'the index does not hold access lists')
     await assert.rejects(readdir(path.join(ctx.data, 'backup')), /ENOENT/, 'no backup: nothing was edited')
   } finally {
     await ctx.close()
@@ -433,14 +433,13 @@ test('edit: our own old backups and leftovers are cleared out after their time, 
 test('registry: people are added, a Discord ID is set or cleared, the spelling stays, and every old copy is kept', async () => {
   const ctx = await boot()
   try {
-    const file = path.join(ctx.root, 'photos', 'meta', 'people.json')
     await ctx.app.registry.upsertPerson({ name: 'Rooni', discord: '555555555555555555' })
     await ctx.app.registry.upsertPerson({ name: 'LUNA', discord: '' }) // the same person: the name keeps its spelling, the ID goes
-    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [{ name: 'luna' }, { name: 'mochi', discord: MOCHI.id }, { name: 'rooni', discord: '555555555555555555' }])
+    assert.deepEqual(await readPeople(ctx.root), [{ name: 'luna' }, { name: 'mochi', discord: MOCHI.id }, { name: 'rooni', discord: '555555555555555555' }])
     assert.deepEqual([...ctx.app.registry.keysFor('555555555555555555')], ['rooni'])
     assert.equal(ctx.app.registry.keysFor(LUNA.id).size, 0, 'cleared')
-    const history = await readdir(path.join(ctx.root, 'photos', 'meta', 'history'))
-    assert.equal(history.filter((n) => n.startsWith('people.')).length, 2, 'both earlier versions are there')
+    const history = await readdir(path.join(ctx.root, 'website', 'history', 'people'))
+    assert.equal(history.filter((n) => n.startsWith('luna.')).length, 1, 'the version before the change is there')
     assert.ok(new Set(history).size === history.length)
     const rev = ctx.app.registry.rev
     await ctx.app.registry.load()
@@ -450,7 +449,7 @@ test('registry: people are added, a Discord ID is set or cleared, the spelling s
   }
 })
 
-test('registry: with writes off, or a damaged file, nothing changes', async () => {
+test('registry: with writes off nothing changes, and a damaged person file only stops changes to that person', async () => {
   const off = await startApp({ photos: PHOTOS.slice(0, 1), people: PEOPLE, writeToBox: false })
   try {
     const rev = off.app.registry.rev
@@ -463,10 +462,13 @@ test('registry: with writes off, or a damaged file, nothing changes', async () =
   }
   const damaged = await startApp({ photos: PHOTOS.slice(0, 1), people: PEOPLE, writeToBox: true })
   try {
-    await writeFile(path.join(damaged.root, 'photos', 'meta', 'people.json'), 'oops')
+    const file = path.join(damaged.root, 'website', 'people', 'luna', 'person.json')
+    await writeFile(file, 'oops')
     await damaged.app.refresh()
-    await assert.rejects(damaged.app.registry.upsertPerson({ name: 'Rooni', discord: '' }), (err) => err.status === 503 && err.code === 'registry_damaged')
-    assert.equal(await readFile(path.join(damaged.root, 'photos', 'meta', 'people.json'), 'utf8'), 'oops', 'the damaged file is left for a human')
+    await assert.rejects(damaged.app.registry.upsertPerson({ name: 'Luna', discord: '' }), (err) => err.status === 409 && err.code === 'person_file_damaged')
+    assert.equal(await readFile(file, 'utf8'), 'oops', 'the damaged file is left for a human')
+    await damaged.app.registry.upsertPerson({ name: 'Rooni', discord: '' }) // everyone else carries on
+    assert.ok((await readPeople(damaged.root)).some((p) => p.name === 'rooni'))
   } finally {
     await damaged.close()
   }

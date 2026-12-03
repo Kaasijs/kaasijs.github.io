@@ -4,8 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { webName } from './ids.mjs'
-
-const WEB = '/photos/web'
+import { WEB } from './layout.mjs'
 
 export function createImages({ storage, dataDir, windowMs = 25, maxBatch = 40 }) {
   const dir = path.join(dataDir, 'web')

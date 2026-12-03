@@ -27,7 +27,7 @@ const { open, show, close } = usePhoto(recent)
 <template>
   <header id="top" class="hero">
     <PhotoSlideshow v-if="recent.length" class="strip" :images="recent" @open="show" />
-    <AvatarViewer class="hero-avatar" />
+    <AvatarViewer class="hero-avatar" owner="kaasijs" />
     <div class="intro container">
       <h1><img class="logo" src="/assets/logo.webp" alt="Kaasijs" /></h1>
       <p>Developer, artist and a very fluffy pink-and-blue critter.</p>

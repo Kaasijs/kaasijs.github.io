@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import test, { after, before } from 'node:test'
-import { ADMIN, LUNA, MOCHI, STRANGER, login, startApp } from './helpers.mjs'
+import { ADMIN, LUNA, MOCHI, STRANGER, login, readPeople, startApp } from './helpers.mjs'
 
 const PEOPLE = [{ name: 'Luna', discord: LUNA.id }, { name: 'Mochi', discord: MOCHI.id }, { name: 'Rooni' }]
 const ACCESS = { 'a-private': ['Mochi'] }
@@ -41,7 +41,7 @@ test('a card is public, found by any spelling of the name, and never shows a Dis
   const res = await call(ctx, 'GET', '/api/cards/luna')
   assert.equal(res.status, 200)
   const text = await res.text()
-  assert.deepEqual(JSON.parse(text), { card: { name: 'luna', tagline: '', bio: '', links: [], avatar: '' } }, 'an empty card still exists')
+  assert.deepEqual(JSON.parse(text), { card: { name: 'luna', tagline: '', bio: '', links: [], background: '', avatar: '' } }, 'an empty card still exists')
   assert.ok(!text.includes(LUNA.id))
   assert.equal((await call(ctx, 'GET', '/api/cards/LUNA')).status, 200)
   assert.equal((await call(ctx, 'GET', `/api/cards/${encodeURIComponent('Luna')}`)).status, 200)
@@ -52,7 +52,7 @@ test('a card is public, found by any spelling of the name, and never shows a Dis
 test('a person edits only their own card; an admin edits every card; nobody else edits any', async () => {
   const card = { tagline: 'hi', bio: 'line one\nline two', links: [{ platform: 'github', label: 'code', url: 'https://github.com/luna' }] }
   assert.equal((await put('luna', card, 'luna')).status, 200)
-  assert.deepEqual((await (await call(ctx, 'GET', '/api/cards/luna')).json()).card, { name: 'luna', ...card, avatar: '' })
+  assert.deepEqual((await (await call(ctx, 'GET', '/api/cards/luna')).json()).card, { name: 'luna', ...card, background: '', avatar: '' })
 
   assert.equal((await put('mochi', card, 'luna')).status, 403, 'someone else’s')
   assert.equal((await put('nobody', card, 'luna')).status, 403, 'a name that does not exist looks the same')
@@ -66,14 +66,14 @@ test('a person edits only their own card; an admin edits every card; nobody else
 })
 
 test('a card save touches nothing but the card: name, Discord ID and access stay, and a Discord ID change keeps the card', async () => {
-  const people = await fileOf('/photos/meta/people.json')
+  const people = await readPeople(ctx.root)
   const luna = people.find((person) => person.name === 'luna')
   assert.equal(luna.discord, LUNA.id)
   assert.equal(luna.card.tagline, 'hi')
   assert.ok(!('card' in people.find((person) => person.name === 'rooni')), 'people without a card stay as they were')
-  assert.deepEqual(await fileOf('/photos/meta/access.json'), ACCESS)
+  assert.deepEqual(await fileOf('/website/photos/access.json'), ACCESS)
   assert.equal((await call(ctx, 'PUT', '/api/admin/people', { cookie: cookie.admin, body: { name: 'luna', discord: LUNA.id } })).status, 200)
-  assert.equal((await fileOf('/photos/meta/people.json')).find((person) => person.name === 'luna').card.tagline, 'hi')
+  assert.equal((await readPeople(ctx.root)).find((person) => person.name === 'luna').card.tagline, 'hi')
 })
 
 test('a card holds a short tagline, a bio, at most 12 links from the known platforms, and only http(s) addresses', async () => {
@@ -92,7 +92,7 @@ test('a card holds a short tagline, a bio, at most 12 links from the known platf
   assert.equal((await put('luna', { links: Array(12).fill(ok), bio: 'x'.repeat(600) }, 'luna')).status, 200)
   assert.equal((await call(ctx, 'PUT', '/api/admin/cards/luna', { cookie: cookie.luna, body: [1] })).status, 400)
   const res = await put('luna', { links: [{ ...ok, label: '  me  ' }], avatar: 'aaaaaaaaaaaaaaaa.glb' }, 'luna')
-  assert.deepEqual((await res.json()).card, { name: 'luna', tagline: '', bio: '', links: [{ platform: 'telegram', label: 'me', url: 'https://t.me/luna' }], avatar: '' }, 'an avatar cannot be set through a card save')
+  assert.deepEqual((await res.json()).card, { name: 'luna', tagline: '', bio: '', links: [{ platform: 'telegram', label: 'me', url: 'https://t.me/luna' }], background: '', avatar: '' }, 'an avatar cannot be set through a card save')
 })
 
 test('avatars: admin only, a real GLB of at most 10 MB, stored by content, served to everyone while a card uses it', async () => {
@@ -117,15 +117,15 @@ test('avatars: admin only, a real GLB of at most 10 MB, stored by content, serve
   assert.equal(served.headers.get('content-type'), 'model/gltf-binary')
   assert.match(served.headers.get('cache-control'), /immutable/)
   assert.ok(Buffer.from(await served.arrayBuffer()).equals(file))
-  assert.deepEqual(await readdir(path.join(ctx.root, 'photos', 'avatars')), [path.basename(card.avatar)], 'on the box, under its content name')
+  assert.deepEqual(await readdir(path.join(ctx.root, 'website', 'people', 'rooni')), [`avatar-${path.basename(card.avatar)}`, 'person.json'], 'in the person folder, under its content name')
   assert.equal((await call(ctx, 'GET', '/avatars/0000000000000000.glb')).status, 404, 'a file no card uses is not served')
 
   assert.equal((await call(ctx, 'POST', '/api/admin/cards/rooni/avatar/remove', { cookie: cookie.luna, body: {} })).status, 403)
   const removed = await call(ctx, 'POST', '/api/admin/cards/rooni/avatar/remove', { cookie: cookie.admin, body: {} })
   assert.equal((await removed.json()).card.avatar, '')
   assert.equal((await fetch(card.avatar)).status, 404)
-  assert.deepEqual(await readdir(path.join(ctx.root, 'photos', 'avatars')), [], 'moved, not deleted')
-  assert.equal((await readdir(path.join(ctx.root, 'photos', 'trash'))).length, 1)
+  assert.deepEqual(await readdir(path.join(ctx.root, 'website', 'people', 'rooni')), ['person.json'], 'moved, not deleted')
+  assert.equal((await readdir(path.join(ctx.root, 'website', 'trash'))).length, 1)
 })
 
 test('while writes are off, cards and avatars are refused and nothing changes', async () => {
