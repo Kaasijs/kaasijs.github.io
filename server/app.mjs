@@ -31,7 +31,7 @@ export function createApp(cfg, deps = {}) {
   const http = createHttp(cfg, { viewerFrom: (req) => viewerFrom(req, cfg, registry), log })
   const uploader = createUploader({ store, storage, metadata, queue, sync, saveBody: http.saveBody, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox })
 
-  publicRoutes(http, { cfg, store, registry, images, sync })
+  publicRoutes(http, { cfg, store, registry, images, sync, storage })
   authRoutes(http, { cfg })
   adminRoutes(http, { cfg, store, registry, editor, sync, queue, trash, uploader })
 

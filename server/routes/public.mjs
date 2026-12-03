@@ -1,6 +1,9 @@
 // What visitors get: the photo list, the images, and who they are signed in as. Everything is filtered through policy.mjs.
 import { createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
+import { rm, stat } from 'node:fs/promises'
+import path from 'node:path'
 import { HttpError } from '../errors.mjs'
 import { appendVary } from '../http.mjs'
 import { isSafe, parseImageName } from '../ids.mjs'
@@ -10,7 +13,10 @@ import { canView, listedTo, peopleFacets } from '../policy.mjs'
 // who is asking, as a short word: it goes into the ETag so one person's cached answer is never reused for another
 const viewerClass = (viewer) => (!viewer ? 'anon' : viewer.admin ? 'admin' : createHash('sha1').update(`${viewer.id}|${[...viewer.keys].sort().join('|')}`).digest('hex').slice(0, 12))
 
-export function publicRoutes({ route, json }, { cfg, store, registry, images, sync }) {
+const MAX_DOWNLOADS = 3 // originals being fetched from the box at the same moment
+
+export function publicRoutes({ route, json }, { cfg, store, registry, images, sync, storage }) {
+  let downloading = 0
   route('GET', '/api/me', ({ res, viewer }) => json(res, 200, viewer ? { signedIn: true, name: viewer.name, person: viewer.person, admin: viewer.admin } : { signedIn: false }))
 
   const notReady = () => (!store.loaded || (!store.size && sync.status.state !== 'idle')) && new HttpError(503, sync.status.state === 'offline' ? 'storage_unreachable' : 'starting')
@@ -51,6 +57,31 @@ export function publicRoutes({ route, json }, { cfg, store, registry, images, sy
     if (!photo || photo.status !== 'ok' || !canView(photo, viewer, registry.access)) throw new HttpError(404, 'not_found')
     appendVary(res, 'Cookie')
     json(res, 200, { photo: viewerRecord(photo, cfg.baseUrl) }, { 'Cache-Control': 'private, no-store' })
+  })
+
+  // The original JPEG, untouched (so with every bit of metadata in it, a GPS position included), for anyone who may see the photo. It
+  // comes from the box into a temp folder that is removed when the response is over. Not allowed and not there are the same 404.
+  route('GET', /^\/api\/photos\/([^/]+)\/download$/, async ({ res, params, viewer }) => {
+    let id = ''
+    try { id = decodeURIComponent(params[0]) } catch {}
+    const photo = isSafe(id) && store.get(id)
+    if (!photo || photo.status !== 'ok' || !canView(photo, viewer, registry.access)) throw new HttpError(404, 'not_found')
+    if (downloading >= MAX_DOWNLOADS) throw new HttpError(429, 'busy', { 'Retry-After': '5' })
+    downloading++
+    const dir = path.join(cfg.dataDir, 'tmp', randomUUID())
+    let released = false
+    const release = () => { if (!released) { released = true; downloading--; rm(dir, { recursive: true, force: true }).catch(() => {}) } }
+    try {
+      const { ok } = await storage.get('/photos/originals', [photo.file], dir)
+      if (!ok.includes(photo.file)) throw new HttpError(404, 'not_found') // gone from the box since the last scan
+      const file = path.join(dir, photo.file)
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': (await stat(file)).size, 'Content-Disposition': `attachment; filename="${photo.file}"`, 'Cache-Control': 'private, no-store' })
+      res.on('close', release)
+      createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    } catch (err) {
+      release()
+      throw err
+    }
   })
 
   // A photo that does not exist, one that is private to this viewer and a malformed name all get the very same 404, decided

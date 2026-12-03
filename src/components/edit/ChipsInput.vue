@@ -6,7 +6,7 @@ import { computed, ref, useId } from 'vue'
 // partial: words that only some of the edited photos have. They are dimmed; clicking one makes it count for all of them.
 const model = defineModel({ type: Array, default: () => [] })
 const partial = defineModel('partial', { type: Array, default: () => [] })
-const props = defineProps({ suggestions: { type: Array, default: () => [] }, label: { type: String, default: '' } })
+const props = defineProps({ suggestions: { type: Array, default: () => [] }, label: { type: String, default: '' }, lower: Boolean }) // lower: what is typed is made lowercase (names)
 
 const text = ref('')
 const listId = useId()
@@ -15,7 +15,7 @@ const isPartial = (word) => partial.value.some((other) => same(other, word))
 const offered = computed(() => props.suggestions.filter((name) => !model.value.some((chosen) => same(chosen, name))))
 
 function add(raw) {
-  const words = String(raw).split(',').map((word) => word.trim()).filter(Boolean)
+  const words = String(raw).split(',').map((word) => (props.lower ? word.trim().toLowerCase() : word.trim())).filter(Boolean)
   const next = [...model.value]
   for (const word of words) if (!next.some((chosen) => same(chosen, word))) next.push(word)
   if (next.length !== model.value.length) model.value = next

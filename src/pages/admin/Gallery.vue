@@ -11,7 +11,7 @@ import { useLibrary } from '../../components/edit/useLibrary.js'
 const ready = ref(false)
 const people = ref([])
 const scan = ref(null)
-const { items, known, total, next, loading, error, filters, selected, multi, load, toggle, toggleMulti, selectShown, clear, addPhotos, patch } = useLibrary()
+const { items, known, total, next, loading, error, filters, pending, selected, multi, load, toggle, toggleMulti, selectShown, clear, addPhotos, remove, patch } = useLibrary()
 
 const peopleNames = computed(() => people.value.map((person) => person.name))
 const selectedIds = computed(() => [...selected.value])
@@ -62,11 +62,17 @@ async function start() {
 }
 
 // filters reload the list from the top, a moment after you stop typing
-watch(() => [filters.q, filters.visibility, filters.incomplete], () => {
+watch(() => [filters.q, filters.visibility, filters.incomplete, filters.duplicates, filters.sort], () => {
   if (!ready.value) return
   clearTimeout(timer)
   timer = setTimeout(() => load(true), 250)
 })
+
+// photos moved to the trash leave the grid; in the duplicates view the groups are asked for again, since they have changed
+function onTrashed(ids) {
+  remove(ids)
+  if (filters.duplicates) load(true)
+}
 
 function onApplied(results) {
   patch(results)
@@ -75,14 +81,14 @@ function onApplied(results) {
 </script>
 
 <template>
-  <AdminGate title="gallery" @ready="start">
+  <AdminGate @ready="start">
     <div class="bar">
       <span class="scan" :title="scanTitle" aria-live="polite">{{ scanText }}</span>
       <UploadBox @added="addPhotos" />
       <button class="chip" type="button" :disabled="scan?.state === 'running'" @click="rescan">rescan</button>
     </div>
 
-    <div class="workspace" :class="{ split: selected.size }">
+    <div class="workspace">
       <div class="photos">
         <PhotoPicker
           v-model:filters="filters"
@@ -93,6 +99,7 @@ function onApplied(results) {
           :loading="loading"
           :error="error"
           :multi="multi"
+          :pending="pending"
           @toggle="toggle"
           @toggle-multi="toggleMulti"
           @select-shown="selectShown"
@@ -100,16 +107,16 @@ function onApplied(results) {
           @more="load(false)"
         />
       </div>
-      <BulkBar v-if="selected.size" :ids="selectedIds" :records="known" :people="peopleNames" @applied="onApplied" @clear="clear" />
+      <BulkBar :ids="selectedIds" :records="known" :people="peopleNames" @applied="onApplied" @clear="clear" @trashed="onTrashed" />
     </div>
   </AdminGate>
 </template>
 
 <style scoped>
-/* with a selection the grid makes room for the edit panel beside it (below a certain width the panel sits under the grid instead) */
-.workspace.split { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; align-items: start; }
+/* the edit panel is always beside the grid, so the grid never moves when you pick a photo (below a certain width it sits under the grid) */
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 24px; align-items: start; }
 @media (max-width: 1000px) {
-  .workspace.split { display: block; }
+  .workspace { display: block; }
 }
 
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; margin-bottom: 24px; }

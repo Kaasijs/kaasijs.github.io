@@ -12,7 +12,7 @@ async function loadPeople() {
 </script>
 
 <template>
-  <AdminGate title="people" @ready="loadPeople">
+  <AdminGate @ready="loadPeople">
     <PeopleTab :people="people" @saved="loadPeople" />
   </AdminGate>
 </template>

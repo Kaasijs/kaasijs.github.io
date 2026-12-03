@@ -1,19 +1,20 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { FIELDS } from '../../../shared/fields.js'
 import * as api from '../../api.js'
 import FieldInput from './FieldInput.vue'
 
 // Edits the selected photos with one form, whether it is one photo or many. Every field shows the value the photos share, or a dash
 // when they differ. Only what you change is sent: a field you edit is set on every selected photo, and a list (people, keywords) gets
-// the names you added and loses the names you removed. One photo is saved at once; several are previewed first (nothing is touched)
-// and then applied, in chunks, with a report per photo.
+// the names you added and loses the names you removed. One photo is saved at once; for several the preview (nothing is touched) follows
+// your edits by itself, and one button applies it, in chunks, with a report per photo. With nothing picked it is a hint, so the grid
+// beside it never has to move.
 const props = defineProps({
   ids: { type: Array, required: true },
   records: { type: Map, required: true },
   people: { type: Array, default: () => [] }, // known names, offered while typing
 })
-const emit = defineEmits(['applied', 'clear'])
+const emit = defineEmits(['applied', 'clear', 'trashed'])
 
 const CHUNK = 25 // photos per request: the most the server takes at once
 const SHOWN = 50 // preview lines shown
@@ -41,6 +42,8 @@ const WHY = {
   too_long: 'a value is too long',
   too_many: 'there are too many items',
   storage_unreachable: 'the Storage Box cannot be reached',
+  original_missing: 'the original is gone from the box: rescan first',
+  move_failed: 'could not be moved on the Storage Box',
 }
 const why = (code) => WHY[code] ?? `something went wrong (${code})`
 const byKey = new Map(FIELDS.map((field) => [field.key, field]))
@@ -117,7 +120,8 @@ const ops = computed(() => fields.value.flatMap((field) => {
 const key = computed(() => JSON.stringify([props.ids, ops.value]))
 
 // ---- previewing and applying ------------------------------------------------------------------------------------------------------
-const busy = ref(false)
+const busy = ref(false) // writing
+const checking = ref(false) // a preview is on its way (the form stays usable)
 const progress = reactive({ done: 0, total: 0 })
 const preview = ref(null) // { key, results }: only good while the selection and the changes are still what they were
 const report = ref(null) // { ok, unchanged, failed, failures }
@@ -125,116 +129,172 @@ const problem = ref('')
 const fresh = computed(() => preview.value?.key === key.value)
 const tally = (results) => ({ ok: results.filter((r) => r.status === 'ok').length, unchanged: results.filter((r) => r.status === 'unchanged').length, failures: results.filter((r) => r.status === 'error') })
 
-watch(() => props.ids.join('|'), () => { preview.value = null; report.value = null; problem.value = '' })
+watch(() => props.ids.join('|'), () => { preview.value = null; report.value = null; problem.value = ''; asking.value = false })
 
+let ticket = 0 // a newer preview makes an older answer irrelevant
+let timer
 async function run(dryRun) {
   const ids = [...props.ids]
   const sent = ops.value
   const sentKey = key.value
+  const mine = ++ticket
   const results = []
-  busy.value = true
+  if (dryRun) checking.value = true
+  else busy.value = true
   problem.value = ''
-  report.value = null
+  if (!dryRun) report.value = null
   Object.assign(progress, { done: 0, total: ids.length })
   try {
     for (let i = 0; i < ids.length; i += CHUNK) {
       const chunk = ids.slice(i, i + CHUNK)
       const answer = await api.admin.edit(chunk, sent, dryRun)
+      if (dryRun && mine !== ticket) return // the form moved on while this was away
       results.push(...answer.results)
       progress.done += chunk.length
       if (!dryRun) emit('applied', answer.results) // the grid follows chunk by chunk
     }
   } catch (err) {
-    problem.value = why(err.code)
+    if (!dryRun || mine === ticket) problem.value = why(err.code)
   } finally {
-    busy.value = false
+    if (dryRun) { if (mine === ticket) checking.value = false } else busy.value = false
   }
   if (dryRun) {
-    if (!problem.value) preview.value = { key: sentKey, results }
+    if (!problem.value && mine === ticket) preview.value = { key: sentKey, results }
   } else {
     preview.value = null
     report.value = tally(results)
   }
 }
 const previewTally = computed(() => (preview.value ? tally(preview.value.results) : null))
+
+// With several photos picked the preview follows the form: a moment after the last change it asks the server what would happen.
+watch(key, () => {
+  clearTimeout(timer)
+  if (!ops.value.length) { ticket++; checking.value = false; preview.value = null; return }
+  if (!single.value && !busy.value) timer = setTimeout(() => run(true), 500)
+})
+onBeforeUnmount(() => clearTimeout(timer))
+
+// ---- the original files, and the trash ------------------------------------------------------------------------------------------
+const DOWNLOADS = 25 // at most this many files at once
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+async function download() {
+  for (const id of props.ids.slice(0, DOWNLOADS)) {
+    const link = document.createElement('a')
+    link.href = api.downloadUrl(id)
+    link.rel = 'noopener'
+    link.click() // the server answers with an attachment, so the browser saves it and the page stays
+    await sleep(400)
+  }
+}
+
+const asking = ref(false) // "move them?" is showing
+async function trash() {
+  const ids = [...props.ids]
+  busy.value = true
+  problem.value = ''
+  try {
+    const { results } = await api.admin.trash(ids)
+    const moved = results.filter((r) => r.status === 'ok').map((r) => r.id)
+    const failed = results.find((r) => r.status === 'error')
+    if (failed) problem.value = `${titleOf(failed.id)} ${why(failed.error)}`
+    if (moved.length) emit('trashed', moved)
+  } catch (err) {
+    problem.value = why(err.code)
+  }
+  asking.value = false
+  busy.value = false
+}
 </script>
 
 <template>
-  <section class="bulk card" aria-label="Edit the selected photos">
-    <header>
-      <h2>{{ single ? 'edit this photo' : `edit ${ids.length} photos` }}</h2>
-      <button class="chip" type="button" @click="emit('clear')">clear selection</button>
-    </header>
+  <section class="bulk card" :class="{ idle: !ids.length }" aria-label="Edit the selected photos">
+    <p v-if="!ids.length" class="hint-idle">Pick a photo to edit it. Hold Shift or press multi-select to pick several.</p>
 
-    <fieldset :disabled="busy">
-      <p v-if="record" class="file">{{ [record.file, record.camera, record.lens, record.settings].filter(Boolean).join(' · ') }}</p>
-      <div class="form">
-        <component :is="field.type === 'enum' ? 'div' : 'label'" v-for="field in fields" :key="field.key" class="field" :class="{ wide: field.type === 'list' || field.multiline || field.type === 'enum' }">
-          <span>{{ field.label }}</span>
-          <FieldInput
-            :model-value="form[field.key]"
-            v-model:partial="some[field.key]"
-            :field="field"
-            :people="people"
-            :mixed="mixed(field)"
-            @update:model-value="field.type === 'list' ? (form[field.key] = $event) : edit(field, $event)"
-          />
-          <small v-if="field.key === 'visibility' && form.visibility === 'private'" class="hint">People mentioned in a photo can always view it, even when it is private.</small>
-        </component>
-      </div>
-      <div class="actions">
-        <template v-if="single">
-          <button class="chip on" type="button" :disabled="!ops.length || busy" @click="run(false)">save{{ ops.length ? ` (${ops.length} ${ops.length === 1 ? 'change' : 'changes'})` : '' }}</button>
+    <template v-else>
+      <button class="close-sheet chip" type="button" aria-label="Close" @click="emit('clear')">×</button>
+
+      <fieldset :disabled="busy">
+        <p class="file">{{ record ? [record.file, record.camera, record.lens, record.settings].filter(Boolean).join(' · ') : `${ids.length} photos` }}</p>
+        <div class="form">
+          <component :is="field.type === 'enum' ? 'div' : 'label'" v-for="field in fields" :key="field.key" class="field" :class="{ wide: field.type === 'list' || field.multiline || field.type === 'enum' }">
+            <span>{{ field.label }}</span>
+            <FieldInput
+              :model-value="form[field.key]"
+              v-model:partial="some[field.key]"
+              :field="field"
+              :people="people"
+              :mixed="mixed(field)"
+              @update:model-value="field.type === 'list' ? (form[field.key] = $event) : edit(field, $event)"
+            />
+            <small v-if="field.key === 'visibility' && form.visibility === 'private'" class="hint">People mentioned in a photo can always view it, even when it is private.</small>
+          </component>
+        </div>
+        <div class="actions">
+          <button v-if="single" class="chip on" type="button" :disabled="!ops.length || busy" @click="run(false)">save{{ ops.length ? ` (${ops.length} ${ops.length === 1 ? 'change' : 'changes'})` : '' }}</button>
+          <button v-else class="chip on" type="button" :disabled="!fresh || !previewTally?.ok || busy" @click="run(false)">{{ checking ? 'checking…' : `apply to ${previewTally?.ok ?? 0} ${previewTally?.ok === 1 ? 'photo' : 'photos'}` }}</button>
+          <button class="chip" type="button" :disabled="!ops.length || busy" @click="fill">undo</button>
+        </div>
+      </fieldset>
+
+      <div class="more">
+        <button class="chip" type="button" @click="download">download{{ ids.length > 1 ? ` ${Math.min(ids.length, DOWNLOADS)}` : '' }}</button>
+        <template v-if="asking">
+          <span class="ask">move {{ ids.length === 1 ? 'this photo' : `${ids.length} photos` }} to /photos/trash on the box? Nothing is deleted.</span>
+          <button class="chip danger" type="button" :disabled="busy" @click="trash">move</button>
+          <button class="chip" type="button" :disabled="busy" @click="asking = false">cancel</button>
         </template>
-        <template v-else>
-          <button class="chip" type="button" :disabled="!ops.length || busy" @click="run(true)">preview changes</button>
-          <button class="chip on" type="button" :disabled="!fresh || !previewTally?.ok || busy" @click="run(false)">apply to {{ previewTally?.ok ?? 0 }} {{ previewTally?.ok === 1 ? 'photo' : 'photos' }}</button>
-        </template>
-        <button class="chip" type="button" :disabled="!ops.length" @click="fill">undo</button>
+        <button v-else class="chip" type="button" @click="asking = true">move to trash</button>
       </div>
-    </fieldset>
 
-    <progress v-if="busy && progress.total > CHUNK" :value="progress.done" :max="progress.total" />
-    <p v-if="busy" class="note" aria-live="polite">{{ progress.total > CHUNK ? `${progress.done} of ${progress.total}…` : 'working…' }}</p>
-    <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <progress v-if="busy && progress.total > CHUNK" :value="progress.done" :max="progress.total" />
+      <p v-if="busy" class="note" aria-live="polite">{{ progress.total > CHUNK ? `${progress.done} of ${progress.total}…` : 'working…' }}</p>
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
 
-    <div v-if="preview && !busy" class="result" :class="{ stale: !fresh }">
-      <p class="summary">
-        <b>preview</b>: {{ previewTally.ok }} would change, {{ previewTally.unchanged }} already as asked, {{ previewTally.failures.length }} cannot be edited{{ fresh ? '' : ' (out of date: the changes or the selection moved on)' }}
-      </p>
-      <ul>
-        <li v-for="r in preview.results.slice(0, SHOWN)" :key="r.id" :class="r.status">
-          <b>{{ titleOf(r.id) }}</b>
-          <span v-if="r.status === 'error'" class="why">{{ why(r.error) }}</span>
-          <span v-else-if="r.status === 'unchanged'" class="muted">nothing to change</span>
-          <span v-for="c in r.changes" v-else :key="c.field" class="change"><i>{{ labelOf(c.field) }}</i> {{ show(c.before) }} → {{ show(c.after) }}</span>
-        </li>
-      </ul>
-      <p v-if="preview.results.length > SHOWN" class="muted">and {{ preview.results.length - SHOWN }} more.</p>
-    </div>
+      <div v-if="preview && !busy && !single" class="result" :class="{ stale: !fresh }">
+        <p class="summary">
+          <b>preview</b>: {{ previewTally.ok }} would change, {{ previewTally.unchanged }} already as asked, {{ previewTally.failures.length }} cannot be edited{{ fresh ? '' : ' (updating…)' }}
+        </p>
+        <ul>
+          <li v-for="r in preview.results.slice(0, SHOWN)" :key="r.id" :class="r.status">
+            <b>{{ titleOf(r.id) }}</b>
+            <span v-if="r.status === 'error'" class="why">{{ why(r.error) }}</span>
+            <span v-else-if="r.status === 'unchanged'" class="muted">nothing to change</span>
+            <span v-for="c in r.changes" v-else :key="c.field" class="change"><i>{{ labelOf(c.field) }}</i> {{ show(c.before) }} → {{ show(c.after) }}</span>
+          </li>
+        </ul>
+        <p v-if="preview.results.length > SHOWN" class="muted">and {{ preview.results.length - SHOWN }} more.</p>
+      </div>
 
-    <div v-if="report && !busy" class="result" aria-live="polite">
-      <p class="summary">
-        <b>done</b>: {{ report.ok }} changed, {{ report.unchanged }} already as asked<template v-if="report.failures.length">, {{ report.failures.length }} not changed</template>.
-      </p>
-      <ul v-if="report.failures.length">
-        <li v-for="r in report.failures" :key="r.id" class="error"><b>{{ titleOf(r.id) }}</b> <span class="why">{{ why(r.error) }}</span></li>
-      </ul>
-      <button class="chip" type="button" @click="report = null">ok</button>
-    </div>
+      <div v-if="report && !busy" class="result" aria-live="polite">
+        <p class="summary">
+          <b>done</b>: {{ report.ok }} changed, {{ report.unchanged }} already as asked<template v-if="report.failures.length">, {{ report.failures.length }} not changed</template>.
+        </p>
+        <ul v-if="report.failures.length">
+          <li v-for="r in report.failures" :key="r.id" class="error"><b>{{ titleOf(r.id) }}</b> <span class="why">{{ why(r.error) }}</span></li>
+        </ul>
+        <button class="chip" type="button" @click="report = null">ok</button>
+      </div>
+    </template>
   </section>
 </template>
 
 <style scoped>
-/* a side panel next to the grid on a wide screen, a sheet along the bottom on a narrow one; no hover tilt, it holds forms */
-.bulk { position: sticky; top: 16px; z-index: 5; max-height: calc(100vh - 32px); padding: 20px 24px; overflow: auto; }
+/* a side panel next to the grid on a wide screen (always there, so the grid never moves), a sheet along the bottom on a narrow one that
+   only shows with a selection; no hover tilt, it holds forms */
+.bulk { position: sticky; top: 84px; z-index: 5; max-height: calc(100dvh - 100px); padding: 16px 20px; overflow: auto; }
 .bulk:hover { transform: none; }
+.hint-idle { margin: 0; color: var(--ink-soft); }
+.close-sheet { display: none; }
 @media (max-width: 1000px) {
-  .bulk { top: auto; bottom: 12px; max-height: 62vh; margin-top: 24px; }
+  .bulk { top: auto; bottom: 12px; max-height: 62dvh; margin-top: 24px; }
+  .bulk.idle { display: none; }
+  .close-sheet { position: absolute; top: 10px; right: 10px; display: inline-flex; justify-content: center; width: 40px; height: 40px; padding: 0; }
 }
-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-h2 { font-size: 2.2rem; }
-header .chip, .actions .chip, .result .chip { box-shadow: var(--shadow); background: var(--surface); color: var(--ink); }
+.actions .chip, .more .chip, .result .chip { box-shadow: var(--shadow); background: var(--surface); color: var(--ink); }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; padding-top: 14px; border-top: 2px solid var(--line); }
+.more .chip.danger { background: var(--danger); color: #fff; }
+.ask { flex: 1 1 100%; color: var(--ink-soft); font-size: 1.2rem; }
 .actions .chip.on { background: var(--ink); color: var(--bg); }
 .chip:disabled { opacity: 0.45; transform: none; cursor: not-allowed; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }

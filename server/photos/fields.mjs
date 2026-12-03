@@ -2,7 +2,7 @@
 // limits) is shared/fields.js; this file is the exiftool side of it. All tag names were checked against exiftool-vendored.
 import { FIELDS } from '../../shared/fields.js'
 import { HttpError } from '../errors.mjs'
-import { normName } from '../policy.mjs'
+import { lowerName, normName } from '../policy.mjs'
 
 export const FIELD = new Map(FIELDS.map((field) => [field.key, field]))
 export const PRIVATE_TAG = 'private' // reserved keywords: they carry the visibility and the favorite mark and are never shown as tags
@@ -52,7 +52,7 @@ export function recordFromTags(t, base) {
     city: first(t.City),
     country: first(t.Country),
     taken: takenOf(t.DateTimeOriginal),
-    people: strings(t.PersonInImage),
+    people: strings(t.PersonInImage).map(lowerName), // names are lowercase, whatever case the file has until it is next edited
     tags: keywords.filter((word) => !isReserved(word)),
     private: has(PRIVATE_TAG),
     unlisted: !has(PRIVATE_TAG) && has(UNLISTED_TAG),
@@ -76,11 +76,11 @@ export function cleanText(value, { max, multiline = false }) {
   return text
 }
 
-export function cleanList(values, { max, itemMax }) {
+export function cleanList(values, { max, itemMax, lower = false }) {
   const seen = new Set()
   const out = []
   for (const value of [].concat(values ?? [])) {
-    const item = cleanText(value, { max: itemMax })
+    const item = lower ? lowerName(cleanText(value, { max: itemMax })) : cleanText(value, { max: itemMax })
     if (item && !seen.has(normName(item))) {
       seen.add(normName(item))
       out.push(item)

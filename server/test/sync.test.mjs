@@ -41,7 +41,7 @@ test('sync: a first run reads every photo, makes its WebPs and leaves nothing be
   assert.equal(s.sync.status.done, 2)
   assert.equal(s.store.size, 2)
   const a = s.store.get('a')
-  assert.deepEqual([a.title, a.people, a.private, a.taken, a.status, a.file], ['Rainy day', ['Luna'], true, '2026-11-30T14:20:00', 'ok', 'a.jpg'])
+  assert.deepEqual([a.title, a.people, a.private, a.taken, a.status, a.file], ['Rainy day', ['luna'], true, '2026-11-30T14:20:00', 'ok', 'a.jpg'])
   assert.deepEqual([a.w, a.h], [60, 40])
   assert.match(a.sha, /^[0-9a-f]{64}$/)
   assert.deepEqual([s.store.get('b').w, s.store.get('b').h], [40, 60])
@@ -188,7 +188,7 @@ test('sync: a restart picks the index up again instead of reading everything', a
   await first.sync.run()
   const again = await setup({ root: first.root, data: first.data })
   await again.store.load()
-  assert.equal(again.store.get('a').people[0], 'Luna')
+  assert.equal(again.store.get('a').people[0], 'luna')
   again.storage.calls.length = 0
   await again.sync.run()
   assert.equal(again.storage.count('get'), 0, 'nothing changed, nothing read')

@@ -13,7 +13,7 @@ const open = ref(false) // the menu on a phone
 const accountOpen = ref(false) // the small menu under the profile picture
 const account = ref(null)
 const inAdmin = computed(() => route.path.startsWith('/admin'))
-const shown = computed(() => (inAdmin.value ? adminLinks : links).filter((l) => l.id !== route.name))
+const shown = computed(() => (inAdmin.value ? adminLinks : links)) // all of them, always: the one for this page is only grayed, so nothing moves
 watch(() => route.fullPath, () => { open.value = false; accountOpen.value = false })
 
 // the account menu closes on a click anywhere else and on Escape
@@ -34,18 +34,22 @@ const signIn = () => location.assign(signInUrl())
 </script>
 
 <template>
-  <nav class="nav container" aria-label="Main">
+  <nav class="nav container" :class="{ wide: inAdmin }" aria-label="Main">
     <button class="chip menu" type="button" aria-controls="menu" :aria-expanded="open" aria-label="Menu" @click="open = !open">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
     </button>
     <div id="menu" class="links" :class="{ open }" @click="open = false">
-      <RouterLink v-for="link in shown" :key="link.id" :to="link.to" class="chip">{{ link.label }}</RouterLink>
-      <RouterLink v-if="inAdmin" to="/" class="chip leave">exit admin</RouterLink>
+      <template v-for="link in shown" :key="link.id">
+        <span v-if="link.id === route.name" class="chip current" aria-current="page">{{ link.label }}</span>
+        <RouterLink v-else :to="link.to" class="chip">{{ link.label }}</RouterLink>
+      </template>
       <div class="side">
         <!-- the account chips wait until the photo server has said who is looking: signed out (null) or signed in (an object) -->
         <a v-if="viewer === null" class="chip" :href="signInUrl()" @click.prevent="signIn"><DiscordIcon />sign in</a>
       </div>
     </div>
+    <!-- admins: one chip that takes you into the admin area or back out of it, always in the same place -->
+    <RouterLink v-if="viewer?.admin" :to="inAdmin ? '/' : '/admin/gallery'" class="chip mode">{{ inAdmin ? 'exit admin' : 'admin' }}</RouterLink>
     <!-- signed in: just your picture, and the account menu opens from it -->
     <div v-if="viewer" ref="account" class="account">
       <button class="chip avatar" type="button" aria-haspopup="menu" :aria-expanded="accountOpen" :aria-label="`Account of ${viewer.name}`" @click="accountOpen = !accountOpen">
@@ -53,7 +57,6 @@ const signIn = () => location.assign(signInUrl())
       </button>
       <div v-if="accountOpen" class="account-menu" role="menu">
         <p>signed in as <b>{{ viewer.name }}</b></p>
-        <RouterLink v-if="viewer.admin && !inAdmin" to="/admin/gallery" class="chip" role="menuitem">admin</RouterLink>
         <button class="chip" type="button" role="menuitem" @click="signOut">sign out</button>
       </div>
     </div>
@@ -69,7 +72,8 @@ const signIn = () => location.assign(signInUrl())
 .links { display: flex; flex: 1; align-items: center; gap: 10px; }
 .side { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .chip { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
-.leave { background: var(--ink); color: var(--bg); }
+.mode { background: var(--ink); color: var(--bg); }
+.current { opacity: 0.45; filter: grayscale(1); box-shadow: none; pointer-events: none; } /* where you are: there, but out of the way */
 .theme, .menu { justify-content: center; min-width: 44px; min-height: 44px; padding-inline: 0; }
 .avatar { padding: 0; }
 .account { position: relative; }
@@ -87,6 +91,5 @@ const signIn = () => location.assign(signInUrl())
   .links.open { display: flex; }
   .side { flex-direction: column; align-items: stretch; margin-left: 0; }
   .links .chip { justify-content: center; min-height: 44px; background: var(--pink-soft); box-shadow: none; font-size: 1.15rem; }
-  .links .leave { background: var(--ink); }
 }
 </style>

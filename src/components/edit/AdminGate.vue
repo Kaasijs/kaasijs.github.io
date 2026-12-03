@@ -4,9 +4,8 @@ import * as api from '../../api.js'
 import { setViewer, signOut } from '../../photoStore.js'
 import DiscordIcon from '../DiscordIcon.vue'
 
-// The frame of every admin page: the title and who may look. The page's own content (the slot) only shows for an admin, and `ready`
+// The frame of every admin page: who may look. The page's own content (the slot) only shows for an admin, and `ready`
 // fires when it may start loading its data. Everything is enforced by the server too: this only shows what an admin may do.
-defineProps({ title: { type: String, required: true } })
 const emit = defineEmits(['ready'])
 
 const state = ref('loading') // loading, offline, signedOut, noAccess or ready
@@ -29,9 +28,7 @@ onMounted(boot)
 </script>
 
 <template>
-  <main class="container edit">
-    <h1>{{ title }}</h1>
-
+  <main class="container wide edit">
     <p v-if="state === 'loading'" class="note">loading…</p>
 
     <section v-else-if="state === 'offline'" class="card message">
@@ -72,7 +69,6 @@ onMounted(boot)
 
 <style scoped>
 .edit { padding: var(--nav-space) 0 80px; }
-h1 { margin-bottom: 24px; font-size: clamp(3.2rem, 7vw, 5rem); }
 .note { color: var(--ink-soft); }
 
 .message { display: grid; justify-items: start; gap: 12px; max-width: 520px; padding: 28px 32px; }

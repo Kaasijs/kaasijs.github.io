@@ -1,5 +1,6 @@
 <script setup>
-import { computed, ref, watchPostEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchPostEffect } from 'vue'
+import { downloadUrl } from '../api.js'
 
 const props = defineProps({ photo: { type: Object, default: null }, list: { type: Array, default: () => [] } }) // list: the photos to flip through
 const emit = defineEmits(['close', 'show'])
@@ -16,7 +17,18 @@ const onKey = (e) => {
 
 // A native modal <dialog> traps focus, closes on Escape and makes the page behind it inert.
 const dialog = ref(null)
-watchPostEffect(() => (props.photo ? dialog.value.showModal() : dialog.value.close()))
+watchPostEffect(() => {
+  if (props.photo) { follow(); dialog.value.showModal() } else dialog.value.close()
+})
+
+// The picture gets the biggest box of its own shape that fits the screen, so any photo on any screen fills the space it can without
+// being cut. The details go beside it on a landscape screen, and under it on a portrait one or for a very wide photo.
+const ratio = computed(() => (props.photo?.w && props.photo?.h ? props.photo.w / props.photo.h : 1.5))
+const portrait = ref(false) // a screen that is taller than it is wide (also asked each time a photo opens, so a resized window is never missed)
+const follow = () => { portrait.value = innerWidth <= innerHeight }
+onMounted(() => { follow(); addEventListener('resize', follow) })
+onBeforeUnmount(() => removeEventListener('resize', follow))
+const stacked = computed(() => portrait.value || ratio.value > 1.8)
 
 const rows = computed(() => {
   const p = props.photo
@@ -36,63 +48,85 @@ const rows = computed(() => {
 
 <template>
   <dialog ref="dialog" :aria-label="photo?.title" @close="emit('close')" @click.self="dialog.close()" @keydown="onKey">
-    <figure v-if="photo" class="sheet">
-      <img :src="photo.large" :srcset="`${photo.medium} 1200w, ${photo.large} 2400w`" sizes="(max-width: 900px) 100vw, 70vw" :alt="photo.description || photo.title" />
+    <figure v-if="photo" class="sheet" :class="{ stacked }" :style="{ '--ratio': ratio }">
+      <div class="stage">
+        <img :src="photo.large" :srcset="`${photo.medium} 1200w, ${photo.large} 2400w`" sizes="(max-width: 900px) 100vw, 70vw" :alt="photo.description || photo.title" />
+        <template v-if="list.length > 1">
+          <button class="chip flip prev" type="button" aria-label="Previous photo" @click="step(-1)">‹</button>
+          <button class="chip flip next" type="button" aria-label="Next photo" @click="step(1)">›</button>
+        </template>
+      </div>
       <figcaption>
-        <h2>
-          {{ photo.title }}
-          <span v-if="photo.favorite" class="vis favorite">★ favorite</span>
-          <span v-if="photo.private" class="vis private">private</span>
-          <span v-else-if="photo.unlisted" class="vis unlisted">unlisted</span>
-        </h2>
-        <p v-if="photo.description" class="about">{{ photo.description }}</p>
-        <dl>
-          <template v-for="[label, value] in rows" :key="label">
-            <dt>{{ label }}</dt>
-            <dd>{{ value }}</dd>
-          </template>
-        </dl>
+        <div class="info">
+          <a class="chip download" :href="downloadUrl(photo.id)" download>download</a>
+          <h2>
+            {{ photo.title }}
+            <span v-if="photo.favorite" class="vis favorite">★ favorite</span>
+            <span v-if="photo.private" class="vis private">private</span>
+            <span v-else-if="photo.unlisted" class="vis unlisted">unlisted</span>
+          </h2>
+          <p v-if="photo.description" class="about">{{ photo.description }}</p>
+          <dl>
+            <template v-for="[label, value] in rows" :key="label">
+              <dt>{{ label }}</dt>
+              <dd>{{ value }}</dd>
+            </template>
+          </dl>
+        </div>
       </figcaption>
       <button class="chip close" type="button" aria-label="Close" @click="dialog.close()">×</button>
-      <template v-if="list.length > 1">
-        <button class="chip flip prev" type="button" aria-label="Previous photo" @click="step(-1)">‹</button>
-        <button class="chip flip next" type="button" aria-label="Next photo" @click="step(1)">›</button>
-      </template>
     </figure>
   </dialog>
 </template>
 
 <style scoped>
-dialog { max-width: none; max-height: none; padding: 0; border: 0; overflow: visible; background: none; color: inherit; }
-dialog[open] { animation: pop 0.4s var(--ease); }
+/* the dialog is the whole screen (a 12 px margin all round); the sheet in it takes the size of its content */
+dialog { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 12px; border: 0; overflow: visible; background: none; color: inherit; }
+dialog[open] { display: grid; place-items: center; animation: pop 0.4s var(--ease); }
 dialog::backdrop { background: var(--scrim); backdrop-filter: blur(8px); }
 
-.sheet { position: relative; display: flex; max-width: min(1100px, 100vw - 48px); max-height: 90vh; margin: 0; overflow: hidden; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.sheet img { max-width: 60vw; max-height: 90vh; object-fit: contain; background: var(--outline); }
-figcaption { width: 340px; padding: 36px 32px; overflow-y: auto; }
-h2 { margin-bottom: 20px; font-size: 2.2rem; }
+.sheet {
+  --panel: clamp(220px, 28vw, 360px); /* the details, beside the picture */
+  --maxw: calc(100vw - 24px - var(--panel));
+  --maxh: calc(100dvh - 24px);
+  --size: min(var(--maxw), calc(var(--maxh) * var(--ratio))); /* the picture's width: the biggest that fits */
+  position: relative;
+  display: flex;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.stage { position: relative; flex: none; width: var(--size); aspect-ratio: var(--ratio); background: var(--outline); }
+.stage img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* beside the picture the details are as tall as the picture and scroll inside it; under it they are as tall as they need, up to a share of the screen */
+figcaption { position: relative; flex: none; width: var(--panel); }
+.info { position: absolute; inset: 0; padding: 20px 24px; overflow-y: auto; }
+
+.sheet.stacked { --maxw: calc(100vw - 24px); --maxh: calc(100dvh - 24px - var(--info)); --info: 34dvh; flex-direction: column; width: max(var(--size), min(calc(100vw - 24px), 420px)); }
+.stacked .stage { align-self: center; }
+.stacked figcaption { width: auto; }
+.stacked .info { position: static; max-height: var(--info); padding: 14px 20px 18px; }
+
+.download { box-shadow: var(--shadow); background: var(--surface); color: var(--ink); margin-bottom: 12px; }
+h2 { margin-bottom: 16px; font-size: 2rem; }
 h2 .vis { margin-left: 6px; vertical-align: middle; }
-.about { margin: -8px 0 20px; white-space: pre-line; } /* a description may run over several lines */
+.about { margin: -4px 0 16px; white-space: pre-line; } /* a description may run over several lines */
 dl { margin: 0; }
 dt { color: var(--ink-soft); font-size: 1rem; }
-dd { margin: 0 0 16px; }
+dd { margin: 0 0 14px; overflow-wrap: anywhere; }
 
-.close { position: absolute; top: 12px; right: 12px; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 1.8rem; line-height: 1; background: var(--danger); color: #fff; }
+.close { position: absolute; top: 10px; right: 10px; z-index: 2; justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 1.8rem; line-height: 1; background: var(--danger); color: #fff; }
 .close:hover { transform: none; } /* the shared chip lift is left out here */
 
-/* previous / next sit over the photo's own edges, vertically centred on it */
-.flip { position: absolute; top: calc(50% - 22px); justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 2rem; line-height: 1; background: none; color: var(--on-photo); text-shadow: var(--text-shadow); opacity: 0.4; transition: opacity 0.2s, transform 0.3s var(--ease); }
+/* previous / next sit on the picture's own edges, vertically centred on it */
+.flip { position: absolute; top: calc(50% - 22px); justify-content: center; width: 44px; height: 44px; padding: 0; font-size: 2rem; line-height: 1; background: none; color: var(--on-photo); text-shadow: var(--text-shadow); opacity: 0.5; transition: opacity 0.2s, transform 0.3s var(--ease); }
 .flip:hover, .flip:focus-visible { background: none; opacity: 1; }
-.prev { left: 12px; }
-.next { right: calc(340px + 12px); }
+.prev { left: 6px; }
+.next { right: 6px; }
 
 @keyframes pop { from { opacity: 0; transform: scale(0.9); } }
-
-@media (max-width: 760px) {
-  .sheet { flex-direction: column; max-height: 92vh; overflow-y: auto; }
-  .sheet img { max-width: 100%; max-height: 55vh; }
-  figcaption { width: auto; padding: 24px; }
-  .flip { top: calc(27vh - 22px); }
-  .next { right: 12px; }
-}
 </style>

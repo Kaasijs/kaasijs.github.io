@@ -83,6 +83,7 @@ button, input { font: inherit; color: inherit; }
 button { border: 0; cursor: pointer; }
 
 .container { width: min(1180px, 100% - 32px); margin-inline: auto; }
+.container.wide { width: min(2200px, 100% - 32px); } /* the admin pages use more of the screen */
 .section { padding: 80px 0 16px; }
 .section h2 { margin-bottom: 28px; font-size: clamp(2.4rem, 5.5vw, 3.6rem); }
 

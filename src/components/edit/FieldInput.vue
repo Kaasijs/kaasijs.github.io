@@ -24,7 +24,7 @@ defineProps({ field: { type: Object, required: true }, people: { type: Array, de
     <button v-for="option in field.options" :key="option" type="button" role="radio" class="vis" :class="[option, { on: model === option }]" :aria-checked="model === option" @click="model = option">{{ option }}</button>
     <span v-if="mixed && model === null" class="dash">-</span>
   </span>
-  <ChipsInput v-else v-model="model" v-model:partial="partial" :suggestions="field.source === 'people' ? people : []" :label="field.label" />
+  <ChipsInput v-else v-model="model" v-model:partial="partial" :suggestions="field.source === 'people' ? people : []" :label="field.label" :lower="field.lower" />
 </template>
 
 <style scoped>

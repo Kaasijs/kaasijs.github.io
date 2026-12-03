@@ -10,5 +10,4 @@ export default [
 export const adminLinks = [
   { id: 'admin-gallery', label: 'gallery', to: '/admin/gallery' },
   { id: 'admin-people', label: 'people', to: '/admin/people' },
-  { id: 'admin-duplicates', label: 'duplicates', to: '/admin/duplicates' },
 ]

@@ -11,7 +11,7 @@ import { ADMIN, LUNA, MOCHI, counted, get, login, startApp } from './helpers.mjs
 
 const rec = (over = {}) => ({
   id: 'x', status: 'ok', title: 'T', description: '', photographer: '', copyright: '', event: '', city: '', country: '',
-  taken: '2026-11-30T10:00:00', people: ['Luna', 'Mochi'], tags: ['a', 'b'], private: false, unlisted: false, favorite: false, ...over,
+  taken: '2026-11-30T10:00:00', people: ['luna', 'mochi'], tags: ['a', 'b'], private: false, unlisted: false, favorite: false, ...over,
 })
 const run = (record, ops, access = []) => applyOps(record, access, validateOps(ops))
 const fieldsOf = (result) => result.changes.map((c) => c.field)
@@ -32,17 +32,17 @@ test('edit rules: text and flags are set or cleared, and the same value again is
 
 test('edit rules: lists are added to, removed from and replaced, ignoring case, keeping order', () => {
   const add = run(rec(), [{ field: 'people', mode: 'add', value: ['luna', 'Rooni', 'rooni', 'Nova'] }])
-  assert.deepEqual(add.next.people, ['Luna', 'Mochi', 'Rooni', 'Nova'], 'Luna was there already; Rooni once')
+  assert.deepEqual(add.next.people, ['luna', 'mochi', 'rooni', 'nova'], 'Luna was there already; Rooni once')
   assert.deepEqual(run(rec(), [{ field: 'people', mode: 'add', value: ['MOCHI'] }]).changes, [], 'adding what is there changes nothing')
-  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'remove', value: ['mochi', 'Nobody'] }]).next.people, ['Luna'])
+  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'remove', value: ['mochi', 'Nobody'] }]).next.people, ['luna'])
   assert.deepEqual(run(rec(), [{ field: 'people', mode: 'remove', value: ['Nobody'] }]).changes, [])
-  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'set', value: ['Rooni'] }]).next.people, ['Rooni'])
+  assert.deepEqual(run(rec(), [{ field: 'people', mode: 'set', value: ['rooni'] }]).next.people, ['rooni'])
   assert.deepEqual(run(rec(), [{ field: 'people', mode: 'set', value: [] }]).next.people, [])
-  assert.equal(run(rec(), [{ field: 'people', mode: 'set', value: ['Luna', 'Mochi'] }]).changes.length, 0)
-  assert.equal(run(rec(), [{ field: 'people', mode: 'set', value: ['Mochi', 'Luna'] }]).changes.length, 1, 'the order is part of the list')
+  assert.equal(run(rec(), [{ field: 'people', mode: 'set', value: ['luna', 'mochi'] }]).changes.length, 0)
+  assert.equal(run(rec(), [{ field: 'people', mode: 'set', value: ['mochi', 'luna'] }]).changes.length, 1, 'the order is part of the list')
   const original = rec()
   run(original, [{ field: 'people', mode: 'add', value: ['X'] }])
-  assert.deepEqual(original.people, ['Luna', 'Mochi'], 'the stored record itself is never touched')
+  assert.deepEqual(original.people, ['luna', 'mochi'], 'the stored record itself is never touched')
 })
 
 test('edit rules: several changes to one field apply in order', () => {
@@ -60,9 +60,9 @@ test('edit rules: the date taken keeps its time when only a date is given', () =
 })
 
 test('edit rules: who a photo is shared with compares names, not spelling', () => {
-  const shared = ['Mochi']
+  const shared = ['mochi']
   assert.equal(run(rec(), [{ field: 'access', mode: 'add', value: ['mochi'] }], shared).changes.length, 0)
-  assert.deepEqual(run(rec(), [{ field: 'access', mode: 'add', value: ['Rooni'] }], shared).changes, [{ field: 'access', before: ['Mochi'], after: ['Mochi', 'Rooni'] }])
+  assert.deepEqual(run(rec(), [{ field: 'access', mode: 'add', value: ['rooni'] }], shared).changes, [{ field: 'access', before: ['mochi'], after: ['mochi', 'rooni'] }])
   assert.deepEqual(run(rec(), [{ field: 'access', mode: 'remove', value: ['MOCHI'] }], shared).next.access, [])
   assert.equal(run(rec(), [{ field: 'access', mode: 'set', value: ['MOCHI'] }], shared).changes.length, 0)
 })
@@ -146,8 +146,8 @@ test('edit: a dry run says what would change and touches nothing, not even to lo
     assert.equal(result.dryRun, true)
     assert.deepEqual(result.summary, { ok: 2, unchanged: 0, failed: 1 })
     assert.deepEqual(result.results.map((r) => [r.id, r.status, r.error]), [['a', 'ok', undefined], ['b', 'ok', undefined], ['zzz', 'error', 'not_found']])
-    assert.deepEqual(result.results[0].changes, [{ field: 'people', before: ['Luna'], after: ['Luna', 'Rooni'] }])
-    assert.deepEqual(result.results[1].changes, [{ field: 'people', before: [], after: ['Luna', 'Rooni'] }])
+    assert.deepEqual(result.results[0].changes, [{ field: 'people', before: ['luna'], after: ['luna', 'rooni'] }])
+    assert.deepEqual(result.results[1].changes, [{ field: 'people', before: [], after: ['luna', 'rooni'] }])
     assert.equal(ctx.box.calls.length, 0, 'the index alone answered')
     assert.equal(ctx.app.store.get('a').people.length, 1)
   } finally {
@@ -177,11 +177,11 @@ test('edit: three photos are changed, and only those three, safely and with one 
     // the files say it, read by exiftool itself
     for (const name of ['a', 'b', 'c']) {
       const tags = await tagsOf(ctx, name)
-      assert.equal(tags.people.includes('Rooni'), true, name)
+      assert.equal(tags.people.includes('rooni'), true, name)
       assert.equal(tags.private, true, name)
     }
-    assert.deepEqual((await tagsOf(ctx, 'a')).people, ['Luna', 'Rooni'])
-    assert.deepEqual((await tagsOf(ctx, 'c')).people, ['Mochi', 'Rooni'])
+    assert.deepEqual((await tagsOf(ctx, 'a')).people, ['luna', 'rooni'])
+    assert.deepEqual((await tagsOf(ctx, 'c')).people, ['mochi', 'rooni'])
     assert.equal((await tagsOf(ctx, 'a')).title, 'A', 'what was not asked for is left alone')
     assert.deepEqual((await tagsOf(ctx, 'a')).tags, ['one'], 'and the private mark is not a keyword')
     assert.equal(await sha256(original(ctx, 'd')), before.d, 'the photo that was not selected is byte for byte the same')
@@ -195,7 +195,7 @@ test('edit: three photos are changed, and only those three, safely and with one 
 
     // the index follows the files
     const a = ctx.app.store.get('a')
-    assert.deepEqual([a.people, a.private, a.sha, a.stamp, a.status], [['Luna', 'Rooni'], true, await sha256(original(ctx, 'a')), null, 'ok'])
+    assert.deepEqual([a.people, a.private, a.sha, a.stamp, a.status], [['luna', 'rooni'], true, await sha256(original(ctx, 'a')), null, 'ok'])
     assert.equal(a.size, (await stat(original(ctx, 'a'))).size)
 
     // exactly one index write, uploads of originals only (no WebPs), and the history of nothing that did not change
@@ -243,16 +243,16 @@ test('edit: who a photo is shared with is saved in access.json, with the old cop
     await edit(ctx, ['b', 'd'], [{ field: 'visibility', mode: 'set', value: 'private' }, { field: 'access', mode: 'add', value: ['Mochi'] }])
     assert.deepEqual(await visible(), ['a', 'b', 'c', 'd'], 'Mochi is tagged in c and has access to b and d')
     const access = JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8'))
-    assert.deepEqual(access, { b: ['Mochi'], d: ['Mochi'] })
+    assert.deepEqual(access, { b: ['mochi'], d: ['mochi'] })
     assert.equal(ctx.box.calls.filter((c) => c.name === 'writeText' && c.args[0] === '/photos/meta/access.json').length, 1, 'one write for both photos')
-    assert.deepEqual(ctx.app.registry.accessNamesOf('b'), ['Mochi'])
+    assert.deepEqual(ctx.app.registry.accessNamesOf('b'), ['mochi'])
 
     await edit(ctx, ['d'], [{ field: 'access', mode: 'remove', value: ['mochi'] }])
     assert.deepEqual(await visible(), ['a', 'b', 'c'])
-    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8')), { b: ['Mochi'] }, 'an empty list leaves no entry')
+    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'access.json'), 'utf8')), { b: ['mochi'] }, 'an empty list leaves no entry')
     const history = await readdir(path.join(ctx.root, 'photos', 'meta', 'history'))
     assert.equal(history.filter((n) => n.startsWith('access.')).length, 1, 'the first write had nothing before it; the second kept the first')
-    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'history', history.find((n) => n.startsWith('access.'))), 'utf8')), { b: ['Mochi'], d: ['Mochi'] })
+    assert.deepEqual(JSON.parse(await readFile(path.join(ctx.root, 'photos', 'meta', 'history', history.find((n) => n.startsWith('access.'))), 'utf8')), { b: ['mochi'], d: ['mochi'] })
   } finally {
     await ctx.close()
   }
@@ -400,7 +400,7 @@ test('edit: edits queue up, and the second one starts from what the first left',
       edit(ctx, ['a'], [{ field: 'tags', mode: 'add', value: ['three'] }]),
     ])
     assert.ok(results.every((r) => r.summary.ok === 1))
-    assert.deepEqual((await tagsOf(ctx, 'a')).people, ['Luna', 'One', 'Two'])
+    assert.deepEqual((await tagsOf(ctx, 'a')).people, ['luna', 'one', 'two'])
     assert.deepEqual((await tagsOf(ctx, 'a')).tags, ['one', 'three'])
   } finally {
     await ctx.close()
@@ -436,7 +436,7 @@ test('registry: people are added, a Discord ID is set or cleared, the spelling s
     const file = path.join(ctx.root, 'photos', 'meta', 'people.json')
     await ctx.app.registry.upsertPerson({ name: 'Rooni', discord: '555555555555555555' })
     await ctx.app.registry.upsertPerson({ name: 'LUNA', discord: '' }) // the same person: the name keeps its spelling, the ID goes
-    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [{ name: 'Luna' }, { name: 'Mochi', discord: MOCHI.id }, { name: 'Rooni', discord: '555555555555555555' }])
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [{ name: 'luna' }, { name: 'mochi', discord: MOCHI.id }, { name: 'rooni', discord: '555555555555555555' }])
     assert.deepEqual([...ctx.app.registry.keysFor('555555555555555555')], ['rooni'])
     assert.equal(ctx.app.registry.keysFor(LUNA.id).size, 0, 'cleared')
     const history = await readdir(path.join(ctx.root, 'photos', 'meta', 'history'))
@@ -457,7 +457,7 @@ test('registry: with writes off, or a damaged file, nothing changes', async () =
     await assert.rejects(off.app.registry.upsertPerson({ name: 'Rooni', discord: '' }), (err) => err.code === 'read_only')
     await assert.rejects(off.app.registry.setAccessMany([{ id: 'a', names: ['Luna'] }]), (err) => err.code === 'read_only')
     assert.equal(off.app.registry.rev, rev)
-    assert.deepEqual(off.app.registry.list().map((p) => p.name), ['Luna', 'Mochi'])
+    assert.deepEqual(off.app.registry.list().map((p) => p.name), ['luna', 'mochi'])
   } finally {
     await off.close()
   }

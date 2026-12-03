@@ -6,7 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { HttpError } from './errors.mjs'
 import { isSafe } from './ids.mjs'
-import { normName } from './policy.mjs'
+import { lowerName, normName } from './policy.mjs'
 import { readSynced } from './storage/synced.mjs'
 
 export const PEOPLE_FILE = '/photos/meta/people.json' // [{ name, discord? }]
@@ -19,7 +19,7 @@ const stamp = () => new Date().toISOString().replace(/[-:.]/g, '') // 20261202T1
 // names without blanks or repeats; the first spelling of a name wins
 export function distinctNames(names) {
   const seen = new Set()
-  return names.map((name) => String(name).trim()).filter((name) => name && !seen.has(normName(name)) && seen.add(normName(name)))
+  return names.map(lowerName).filter((name) => name && !seen.has(normName(name)) && seen.add(normName(name)))
 }
 
 // Both parsers return ok:false for a file that exists but is not what we expect. That is remembered, so a damaged file is never
@@ -31,7 +31,7 @@ export function parsePeople(text) {
   try { data = JSON.parse(text) } catch { return { people, ok: false } }
   if (!Array.isArray(data)) return { people, ok: false }
   for (const item of data) {
-    const name = typeof item?.name === 'string' ? item.name.trim() : ''
+    const name = typeof item?.name === 'string' ? lowerName(item.name) : ''
     if (!name) continue
     const discord = typeof item.discord === 'string' && /^\d{15,25}$/.test(item.discord) ? item.discord : undefined
     people.set(normName(name), discord ? { name, discord } : { name })
@@ -117,7 +117,7 @@ export function createRegistry({ storage, dataDir }) {
     async upsertPerson({ name, discord }) {
       writable()
       const key = normName(name)
-      const person = { name: people.get(key)?.name ?? name, ...(discord ? { discord } : {}) }
+      const person = { name: people.get(key)?.name ?? lowerName(name), ...(discord ? { discord } : {}) }
       const next = new Map(people).set(key, person)
       text.people = await save('people', PEOPLE_FILE, [...next.values()].sort(byName))
       people = next

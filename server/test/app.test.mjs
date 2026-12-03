@@ -46,7 +46,7 @@ test('anonymous visitors get the public photos and learn nothing about the priva
   assert.deepEqual(ids(body), ['a-public'])
   assert.equal(body.total, 1)
   assert.equal(body.viewer, null)
-  assert.deepEqual(body.people, [{ name: 'Luna', count: 1 }], 'Mochi and Rooni only appear in private photos, so they are not listed')
+  assert.deepEqual(body.people, [{ name: 'luna', count: 1 }], 'Mochi and Rooni only appear in private photos, so they are not listed')
   assert.doesNotMatch(text, /private|Mochi|Rooni|e-private|"private"/i)
   assert.equal(body.photos[0].private, undefined)
 })
@@ -68,14 +68,14 @@ test('a person in a private photo sees it, and only the ones they are in', async
   const body = await list(cookies.luna)
   assert.deepEqual(ids(body), ['a-public', 'b-private-luna'], 'newest first')
   assert.deepEqual(body.photos.map((p) => p.private), [undefined, true])
-  assert.deepEqual(body.viewer, { name: 'luna', person: 'Luna', admin: false })
-  assert.deepEqual(body.people, [{ name: 'Luna', count: 2 }])
+  assert.deepEqual(body.viewer, { name: 'luna', person: 'luna', admin: false })
+  assert.deepEqual(body.people, [{ name: 'luna', count: 2 }])
 })
 
 test('explicit access works like being tagged', async () => {
   const body = await list(cookies.mochi)
   assert.deepEqual(ids(body), ['a-public', 'c-private-mochi', 'd-private-granted'])
-  assert.deepEqual(body.people.map((p) => p.name), ['Luna', 'Mochi', 'Rooni'])
+  assert.deepEqual(body.people.map((p) => p.name), ['luna', 'mochi', 'rooni'])
 })
 
 test('anyone can sign in, but being signed in alone shows nothing private', async () => {
@@ -168,7 +168,7 @@ test('a private photo, a photo that does not exist and a malformed name all get 
 test('/api/me', async () => {
   const me = async (cookie) => (await get(ctx, '/api/me', { cookie })).json()
   assert.deepEqual(await me(), { signedIn: false })
-  assert.deepEqual(await me(cookies.luna), { signedIn: true, name: 'luna', person: 'Luna', admin: false })
+  assert.deepEqual(await me(cookies.luna), { signedIn: true, name: 'luna', person: 'luna', admin: false })
   assert.deepEqual(await me(cookies.admin), { signedIn: true, name: 'admin', person: '', admin: true })
   assert.equal((await get(ctx, '/api/me')).headers.get('cache-control'), 'no-store')
 })

@@ -5,7 +5,8 @@
 //   person who is tagged in the photo or on its access list). Admins also see unreadable and missing photos.
 //   unlisted photos are visible like public ones, but no list contains them (listedTo).
 
-// People are matched by name, ignoring case, spacing and look-alike characters ("Ｌuna" = "luna").
+// People's names are lowercase everywhere (lowerName); they are matched ignoring case, spacing and look-alike characters ("Ｌuna" = "luna").
+export const lowerName = (name) => String(name).trim().toLocaleLowerCase('en-US')
 export const normName = (name) => String(name).normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US')
 
 // photo: a stored record, viewer: { admin, keys } or null, access: Map(photo id -> Set of normalized names)

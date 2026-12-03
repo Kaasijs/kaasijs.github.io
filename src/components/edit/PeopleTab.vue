@@ -41,7 +41,7 @@ async function save(person) {
 async function add() {
   freshNote.value = 'adding…'
   try {
-    await api.admin.savePerson({ name: fresh.name, discord: fresh.discord.trim() })
+    await api.admin.savePerson({ name: fresh.name.trim().toLowerCase(), discord: fresh.discord.trim() }) // names are lowercase
     Object.assign(fresh, { name: '', discord: '' })
     freshNote.value = 'added'
     emit('saved')

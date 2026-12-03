@@ -35,6 +35,7 @@ export const signInUrl = (back = location.href) => `${API}/auth/login?return=${e
 export const signOut = () => call('/auth/logout', { method: 'POST' })
 export const me = () => call('/api/me') // { signedIn, name?, admin? }
 export const photos = (params = {}) => call(`/api/photos?${query(params)}`) // the photos this visitor may see and the site lists: { viewer, total, people, photos }
+export const downloadUrl = (id) => `${API}/api/photos/${encodeURIComponent(id)}/download` // the original JPEG, as a file to save
 export const photo = (id) => call(`/api/photos/${encodeURIComponent(id)}`) // one photo for a link to it, unlisted ones too: { photo }
 
 export const admin = {
@@ -44,7 +45,6 @@ export const admin = {
   savePerson: (person) => call('/api/admin/people', { method: 'PUT', body: person }), // { person }
   scan: () => call('/api/admin/sync', { method: 'POST' }),
   scanStatus: () => call('/api/admin/sync'),
-  duplicates: () => call('/api/admin/duplicates'), // { groups: [{ kind: 'same' | 'similar', items: [photo] }], pending }
   trash: (ids) => call('/api/admin/trash', { method: 'POST', body: { ids } }), // { results: [{ id, status, error? }] }
   // One JPEG, sent as it is (the file itself is the body). -> { photo, similar }. An ApiError carries `of`, the photo it repeats, for 'duplicate'.
   async upload(file) {

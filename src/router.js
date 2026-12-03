@@ -10,7 +10,6 @@ const router = createRouter({
     // the admin pages are loaded only when opened
     { path: '/admin/gallery', name: 'admin-gallery', component: () => import('./pages/admin/Gallery.vue'), meta: { title: 'Gallery · Admin' } },
     { path: '/admin/people', name: 'admin-people', component: () => import('./pages/admin/People.vue'), meta: { title: 'People · Admin' } },
-    { path: '/admin/duplicates', name: 'admin-duplicates', component: () => import('./pages/admin/Duplicates.vue'), meta: { title: 'Duplicates · Admin' } },
     { path: '/edit', redirect: '/admin/gallery' }, // where the editor used to be
     { path: '/:rest(.*)*', redirect: '/' },
   ],

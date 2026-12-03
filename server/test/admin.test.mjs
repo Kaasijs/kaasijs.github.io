@@ -115,7 +115,7 @@ test('list: every photo, private ones too, as the editor needs it', async () => 
   const [first, , , granted] = body.items
   assert.deepEqual(Object.keys(first).sort(), ['access', 'camera', 'city', 'copyright', 'country', 'description', 'event', 'favorite', 'file', 'h', 'id', 'large', 'lens', 'medium', 'people', 'photographer', 'settings', 'size', 'status', 'tags', 'taken', 'thumb', 'title', 'visibility', 'w'])
   assert.deepEqual([first.title, first.city, first.country, first.visibility, first.access, first.status, first.file], ['Public one', 'Hamburg', 'Germany', 'public', [], 'ok', 'a-public.jpg'])
-  assert.deepEqual([granted.visibility, granted.access, granted.people], ['private', ['Mochi'], ['Rooni']])
+  assert.deepEqual([granted.visibility, granted.access, granted.people], ['private', ['mochi'], ['rooni']])
   assert.equal(first.thumb, `${ctx.url}/img/a-public-480.webp`)
 })
 
@@ -190,7 +190,7 @@ test('PATCH: a dry run, then the real thing, for three photos', async () => {
     const preview = await json(await call(c, 'PATCH', '/api/admin/photos', { cookie, body: { ...body, dryRun: true } }))
     assert.equal(preview.dryRun, true)
     assert.deepEqual(preview.summary, { ok: 3, unchanged: 0, failed: 0 })
-    assert.deepEqual(preview.results[1].changes, [{ field: 'people', before: ['Luna'], after: ['Luna', 'Rooni'] }], 'b is already private: only the person is new')
+    assert.deepEqual(preview.results[1].changes, [{ field: 'people', before: ['luna'], after: ['luna', 'rooni'] }], 'b is already private: only the person is new')
     assert.deepEqual(Object.keys(preview.results[0]).sort(), ['changes', 'id', 'status'], 'nothing internal leaks into the answer')
     assert.equal((await (await call(c, 'GET', '/api/admin/photos?visibility=private', { cookie })).json()).total, 4, 'nothing happened yet')
 
@@ -244,10 +244,10 @@ test('PATCH: while writes are off a preview works and a real edit says so', asyn
 test('people: the registry and every name found in photos, with how many photos', async () => {
   const body = await json(await call(ctx, 'GET', '/api/admin/people', { cookie: cookies.admin }))
   assert.deepEqual(body.people, [
-    { name: 'Luna', discord: LUNA.id, photos: 2, registered: true },
-    { name: 'Mochi', discord: MOCHI.id, photos: 1, registered: true },
-    { name: 'Nova', photos: 1, registered: false },
-    { name: 'Rooni', photos: 1, registered: true },
+    { name: 'luna', discord: LUNA.id, photos: 2, registered: true },
+    { name: 'mochi', discord: MOCHI.id, photos: 1, registered: true },
+    { name: 'nova', photos: 1, registered: false },
+    { name: 'rooni', photos: 1, registered: true },
   ])
 })
 
@@ -257,13 +257,13 @@ test('people: adding someone, setting their Discord ID, clearing it', async () =
     const cookie = (await login(c, ADMIN)).cookie
     const put = (body) => call(c, 'PUT', '/api/admin/people', { cookie, body })
     const added = await json(await put({ name: '  Zed  ', discord: '777777777777777777' }))
-    assert.deepEqual(added, { person: { name: 'Zed', discord: '777777777777777777', photos: 0, registered: true } })
+    assert.deepEqual(added, { person: { name: 'zed', discord: '777777777777777777', photos: 0, registered: true } })
     const nova = await json(await put({ name: 'nova' })) // seen in a photo: the registry keeps the spelling it is given first
     assert.deepEqual(nova.person, { name: 'nova', photos: 1, registered: true })
     const file = path.join(c.root, 'photos', 'meta', 'people.json')
-    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).map((p) => p.name), ['Luna', 'Mochi', 'nova', 'Rooni', 'Zed'])
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).map((p) => p.name), ['luna', 'mochi', 'nova', 'rooni', 'zed'])
     const cleared = await json(await put({ name: 'ZED', discord: null }))
-    assert.deepEqual(cleared.person, { name: 'Zed', photos: 0, registered: true }, 'same person, same spelling, no ID')
+    assert.deepEqual(cleared.person, { name: 'zed', photos: 0, registered: true }, 'same person, same name, no ID')
 
     // a Discord ID becomes someone at once: Stranger is Rooni, and Rooni is tagged in a private photo
     const stranger = (await login(c, STRANGER)).cookie

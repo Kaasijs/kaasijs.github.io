@@ -18,21 +18,32 @@ export function filterPhotos(photos, { q = '', person = '', visibility = '', inc
   })
 }
 
-const encode = (photo) => Buffer.from(JSON.stringify({ t: photo.taken, i: photo.id })).toString('base64url')
+// The orders the editor can list in. Every one ends on the id, so the order is always the same one.
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }) // "photo 2" before "photo 10"
+const nameOf = (photo) => photo.title || photo.id
+const ORDERS = {
+  newest: byNewest,
+  oldest: (a, b) => (a.taken === '') - (b.taken === '') || a.taken.localeCompare(b.taken) || a.id.localeCompare(b.id), // undated photos last here too
+  title: (a, b) => collator.compare(nameOf(a), nameOf(b)) || a.id.localeCompare(b.id),
+  'title-desc': (a, b) => collator.compare(nameOf(b), nameOf(a)) || a.id.localeCompare(b.id),
+}
+export const compareBy = (sort) => ORDERS[sort] ?? ORDERS.newest
+
+const encode = (photo) => Buffer.from(JSON.stringify({ t: photo.taken, i: photo.id, n: photo.title })).toString('base64url')
 function decode(cursor) {
   try {
-    const { t, i } = JSON.parse(Buffer.from(cursor, 'base64url').toString())
-    if (typeof t === 'string' && typeof i === 'string') return { taken: t, id: i }
+    const { t, i, n = '' } = JSON.parse(Buffer.from(cursor, 'base64url').toString())
+    if (typeof t === 'string' && typeof i === 'string' && typeof n === 'string') return { taken: t, id: i, title: n }
   } catch {}
   throw new HttpError(400, 'bad_cursor')
 }
 
-// sorted: photos newest first. The cursor is the last photo of the previous page, so the next page starts right after it.
-export function pageOf(sorted, { limit, cursor }) {
+// sorted: photos in the order compare gives. The cursor is the last photo of the previous page, so the next page starts right after it.
+export function pageOf(sorted, { limit, cursor }, compare = byNewest) {
   let start = 0
   if (cursor) {
     const after = decode(cursor)
-    start = sorted.findIndex((photo) => byNewest(photo, after) > 0)
+    start = sorted.findIndex((photo) => compare(photo, after) > 0)
     if (start < 0) start = sorted.length
   }
   const items = sorted.slice(start, start + limit)

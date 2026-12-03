@@ -99,16 +99,21 @@ const call = (method, route, { cookie, body, type = 'application/json', origin =
     body: body === undefined ? undefined : type === 'application/json' ? JSON.stringify(body) : body,
   })
 
-test('duplicates: the admin list finds the copy and the resized one, and only for admins', async () => {
-  assert.equal((await call('GET', '/api/admin/duplicates')).status, 401)
-  assert.equal((await call('GET', '/api/admin/duplicates', { cookie: luna })).status, 403)
-  const { groups, pending } = await (await call('GET', '/api/admin/duplicates', { cookie: admin })).json()
-  assert.equal(pending, 0, 'every photo has its fingerprint after a scan')
-  assert.equal(groups.length, 1)
-  assert.equal(groups[0].kind, 'similar')
-  assert.deepEqual(groups[0].items.map((p) => p.id).sort(), ['copy', 'orig', 'small'])
-  assert.ok(groups[0].items.every((p) => p.visibility && p.thumb && p.size > 0), 'the records the editor shows')
+test('duplicates: the admin list with duplicates=1 shows the copy and the resized one, group by group, and only for admins', async () => {
+  assert.equal((await call('GET', '/api/admin/photos?duplicates=1')).status, 401)
+  assert.equal((await call('GET', '/api/admin/photos?duplicates=1', { cookie: luna })).status, 403)
+  const { items, pending, next, total } = await (await call('GET', '/api/admin/photos?duplicates=1', { cookie: admin })).json()
+  assert.deepEqual([pending, next, total], [0, null, 3], 'every photo has its fingerprint after a scan, and the list comes all at once')
+  assert.deepEqual(items.map((p) => p.id).sort(), ['copy', 'orig', 'small'])
+  assert.deepEqual([...new Set(items.map((p) => p.dup.group))], [1])
+  assert.deepEqual([...new Set(items.map((p) => p.dup.kind))], ['similar'])
+  assert.deepEqual(items.filter((p) => p.dup.first).map((p) => p.id), ['copy'], 'the biggest file (ties by name) comes first')
+  assert.equal(items[0].id, 'copy')
+  assert.ok(items.every((p) => p.visibility && p.thumb && p.size > 0 && p.dup.size === 3), 'the records the editor shows')
   assert.equal(ctx.app.store.get('other').dh.length, 16)
+  const found = await (await call('GET', '/api/admin/photos?duplicates=1&q=small', { cookie: admin })).json()
+  assert.deepEqual(found.items.map((p) => p.id), ['small'], 'the other filters still apply')
+  assert.equal((await (await call('GET', '/api/admin/photos?duplicates=1&visibility=private', { cookie: admin })).json()).total, 0)
 })
 
 test('fingerprints are made for photos that have none, from the small copies', async () => {
@@ -205,9 +210,9 @@ test('trash: an original moves to /photos/trash and leaves the library, and noth
   assert.deepEqual((await readFile(path.join(ctx.root, 'photos', 'trash', trashed[0]))).length > 0, true, 'the file is there, not deleted')
   assert.equal((await get(ctx, '/img/copy-480.webp', { cookie: admin })).status, 404)
 
-  const { groups } = await (await call('GET', '/api/admin/duplicates', { cookie: admin })).json()
-  const ours = groups.find((group) => group.items.some((p) => p.id === 'orig'))
-  assert.deepEqual(ours.items.map((p) => p.id).sort(), ['orig', 'small'], 'the group of the copy shrinks by one')
+  const { items } = await (await call('GET', '/api/admin/photos?duplicates=1', { cookie: admin })).json()
+  const group = items.find((p) => p.id === 'orig').dup.group
+  assert.deepEqual(items.filter((p) => p.dup.group === group).map((p) => p.id).sort(), ['orig', 'small'], 'the group of the copy shrinks by one')
 })
 
 test('trash and upload do nothing while the server is read-only', async () => {

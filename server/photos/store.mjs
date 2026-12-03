@@ -3,6 +3,7 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isSafe } from '../ids.mjs'
+import { lowerName } from '../policy.mjs'
 import { readSynced } from '../storage/synced.mjs'
 
 export const INDEX_FILE = '/photos/meta/index.json'
@@ -13,7 +14,7 @@ function revive(item) { // a record from a file on disk, with anything missing o
   if (!item || !isSafe(item.id)) return null
   const rec = { id: item.id, file: String(item.file ?? ''), size: Number(item.size) || 0, stamp: item.stamp ?? null, sha: String(item.sha ?? ''), w: Number(item.w) || 0, h: Number(item.h) || 0 }
   for (const key of TEXT) rec[key] = typeof item[key] === 'string' ? item[key] : ''
-  rec.people = Array.isArray(item.people) ? item.people.map(String) : []
+  rec.people = Array.isArray(item.people) ? item.people.map((name) => lowerName(String(name))) : []
   rec.tags = Array.isArray(item.tags) ? item.tags.map(String) : []
   rec.private = item.private === true
   rec.unlisted = item.unlisted === true && !rec.private

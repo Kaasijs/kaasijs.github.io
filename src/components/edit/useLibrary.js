@@ -13,7 +13,8 @@ export function useLibrary() {
   const next = ref(null) // where the next page starts, null at the end
   const loading = ref(false)
   const error = ref('')
-  const filters = reactive({ q: '', visibility: '', incomplete: false })
+  const pending = ref(0) // with the duplicates view: photos that have no fingerprint yet, so are only compared by file
+  const filters = reactive({ q: '', visibility: '', incomplete: false, duplicates: false, sort: 'newest' })
   const selected = shallowRef(new Set())
   const shift = ref(false) // is Shift held down
   const armed = ref(false) // was multi-select switched on with the button
@@ -33,12 +34,15 @@ export function useLibrary() {
         q: filters.q.trim(),
         visibility: filters.visibility,
         incomplete: filters.incomplete ? '1' : '',
+        duplicates: filters.duplicates ? '1' : '',
+        sort: filters.sort === 'newest' ? '' : filters.sort,
       })
       if (mine !== ticket) return
       for (const item of page.items) known.set(item.id, item)
       items.value = reset ? page.items : [...items.value, ...page.items]
       total.value = page.total
       next.value = page.next
+      pending.value = page.pending ?? 0
     } catch (err) {
       if (mine === ticket) error.value = err.code
     } finally {
@@ -64,6 +68,16 @@ export function useLibrary() {
   }
   const selectShown = () => pick([...selected.value, ...items.value.filter((photo) => photo.status === 'ok').map((photo) => photo.id)])
   const clear = () => { pick([]); anchor = null; armed.value = false }
+
+  // Photos that left the library (moved to the trash): gone from the grid and from the selection.
+  function remove(ids) {
+    const gone = new Set(ids)
+    for (const id of gone) known.delete(id)
+    const before = items.value.length
+    items.value = items.value.filter((photo) => !gone.has(photo.id))
+    total.value = Math.max(0, total.value - (before - items.value.length))
+    pick([...selected.value].filter((id) => !gone.has(id)))
+  }
 
   // Photos that were just uploaded: shown at the top, and picked, so one edit can make them public and fill in their details.
   function addPhotos(photos) {
@@ -96,5 +110,5 @@ export function useLibrary() {
     if (changed.size) items.value = items.value.map((photo) => changed.get(photo.id) ?? photo)
   }
 
-  return { items, known, total, next, loading, error, filters, selected, multi, load, toggle, toggleMulti, selectShown, clear, addPhotos, patch }
+  return { items, known, total, next, loading, error, pending, filters, selected, multi, load, toggle, toggleMulti, selectShown, clear, addPhotos, remove, patch }
 }

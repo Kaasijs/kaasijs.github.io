@@ -40,7 +40,7 @@ test('fields: every field survives a write and a read', async () => {
   const file = await fresh()
   const next = {
     title: 'Rainy day', description: 'Line one\nLine two', photographer: 'Mochi', copyright: '© Kaasijs 2026', event: 'EF30',
-    city: 'Hamburg', country: 'Germany', taken: '2026-11-30T14:20:05', people: ['Luna', 'Mochi'], tags: ['EF30', 'rain'], private: true,
+    city: 'Hamburg', country: 'Germany', taken: '2026-11-30T14:20:05', people: ['luna', 'mochi'], tags: ['EF30', 'rain'], private: true,
   }
   await write(file, next)
   const rec = await read(file)
@@ -59,10 +59,10 @@ test('fields: clearing a field removes it, a list is replaced rather than added 
   const file = await fresh()
   await metadata.write(file, { 'IPTC:ObjectName': 'an old object name' })
   await write(file, { title: 'Title', people: ['A', 'B'], tags: ['one', 'two'], city: 'Paris' })
-  await write(file, { title: '', people: ['C'], tags: [], city: '' }, ['title', 'people', 'tags', 'city'])
+  await write(file, { title: '', people: ['c'], tags: [], city: '' }, ['title', 'people', 'tags', 'city'])
   const rec = await read(file)
   assert.equal(rec.title, '', 'the IPTC object name the title falls back to is cleared too')
-  assert.deepEqual(rec.people, ['C'])
+  assert.deepEqual(rec.people, ['c'])
   assert.deepEqual(rec.tags, [])
   assert.equal(rec.city, '')
 })
@@ -130,6 +130,7 @@ test('fields: values are cleaned and checked before they reach a file', () => {
   assert.equal(cleanText(null, { max: 5 }), '')
   assert.throws(() => cleanText('x'.repeat(6), { max: 5 }), (err) => err.status === 400 && err.code === 'too_long')
   assert.deepEqual(cleanList([' Luna ', 'luna', 'Mochi', '', 'ＬＵＮＡ'], { max: 5, itemMax: 10 }), ['Luna', 'Mochi'])
+  assert.deepEqual(cleanList([' Luna ', 'luna', 'Mochi', '', 'ＬＵＮＡ'], { max: 5, itemMax: 10, lower: true }), ['luna', 'mochi'], 'names (lower: true) are lowercase')
   assert.throws(() => cleanList(['a', 'b', 'c'], { max: 2, itemMax: 5 }), (err) => err.code === 'too_many')
   assert.throws(() => cleanList(['x'.repeat(11)], { max: 2, itemMax: 10 }), (err) => err.code === 'too_long')
 })

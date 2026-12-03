@@ -11,6 +11,7 @@ defineProps({
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
   multi: { type: Boolean, default: false },
+  pending: { type: Number, default: 0 }, // duplicates view: photos not compared by look yet
 })
 const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'more'])
 </script>
@@ -24,11 +25,18 @@ const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'mo
       <option value="unlisted">unlisted</option>
       <option value="private">private</option>
     </select>
+    <select v-model="filters.sort" aria-label="Sort" :disabled="filters.duplicates">
+      <option value="newest">newest first</option>
+      <option value="oldest">oldest first</option>
+      <option value="title">title A to Z</option>
+      <option value="title-desc">title Z to A</option>
+    </select>
     <label class="check"><input v-model="filters.incomplete" type="checkbox" /> missing a title, date or people</label>
+    <label class="check"><input v-model="filters.duplicates" type="checkbox" /> duplicates</label>
   </div>
 
   <div class="status">
-    <span aria-live="polite">{{ items.length }} of {{ total }} shown, {{ selected.size }} selected</span>
+    <span aria-live="polite">{{ items.length }} of {{ total }} shown, {{ selected.size }} selected<template v-if="filters.duplicates && pending">, still comparing {{ pending }} {{ pending === 1 ? 'photo' : 'photos' }} by look</template></span>
     <button class="chip" :class="{ on: multi }" type="button" :aria-pressed="multi" @click="emit('toggle-multi')">multi-select</button>
     <button class="chip" type="button" @click="emit('select-shown')">select all shown</button>
     <button v-if="selected.size" class="chip" type="button" @click="emit('clear')">clear selection</button>
@@ -38,23 +46,27 @@ const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'mo
   <p v-else-if="!loading && !items.length" class="empty">no photos match.</p>
 
   <div class="grid" :class="{ multi }">
-    <label v-for="photo in items" :key="photo.id" class="card pick" :class="{ on: selected.has(photo.id), off: photo.status !== 'ok' }">
-      <input
-        type="checkbox"
-        :checked="selected.has(photo.id)"
-        :disabled="photo.status !== 'ok'"
-        :aria-label="`Select ${photo.title || photo.id}`"
-        @click="emit('toggle', photo.id, $event.shiftKey)"
-      />
-      <span class="box" aria-hidden="true">✓</span>
-      <img :src="photo.thumb" alt="" loading="lazy" decoding="async" />
-      <span class="name">{{ photo.title || photo.id }}</span>
-      <span class="badges">
-        <b v-if="photo.favorite" class="vis favorite" title="favorite">★</b>
-        <b v-if="photo.visibility !== 'public'" class="vis" :class="photo.visibility">{{ photo.visibility }}</b>
-        <b v-if="photo.status !== 'ok'" class="vis gone">{{ photo.status }}</b>
-      </span>
-    </label>
+    <template v-for="photo in items" :key="photo.id">
+      <h3 v-if="photo.dup?.first" class="group">{{ photo.dup.kind === 'same' ? 'the same file' : 'look alike' }} <small>{{ photo.dup.size }} photos, the biggest first</small></h3>
+      <label class="card pick" :class="{ on: selected.has(photo.id), off: photo.status !== 'ok' }">
+        <input
+          type="checkbox"
+          :checked="selected.has(photo.id)"
+          :disabled="photo.status !== 'ok'"
+          :aria-label="`Select ${photo.title || photo.id}`"
+          @click="emit('toggle', photo.id, $event.shiftKey)"
+        />
+        <span class="box" aria-hidden="true">✓</span>
+        <img :src="photo.thumb" alt="" loading="lazy" decoding="async" />
+        <span class="name">{{ photo.title || photo.id }}</span>
+        <span class="badges">
+          <b v-if="photo.dup?.first" class="vis public">biggest</b>
+          <b v-if="photo.favorite" class="vis favorite" title="favorite">★</b>
+          <b v-if="photo.visibility !== 'public'" class="vis" :class="photo.visibility">{{ photo.visibility }}</b>
+          <b v-if="photo.status !== 'ok'" class="vis gone">{{ photo.status }}</b>
+        </span>
+      </label>
+    </template>
   </div>
 
   <button v-if="hasMore" class="chip more" type="button" :disabled="loading" @click="emit('more')">{{ loading ? 'loading…' : 'load more' }}</button>
@@ -74,6 +86,8 @@ const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'mo
 .empty { color: var(--ink-soft); font-size: 1.6rem; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; }
+.group { grid-column: 1 / -1; margin-top: 8px; font-size: 1.6rem; } /* a divider between groups of duplicates */
+.group small { color: var(--ink-soft); font-size: 1.2rem; font-weight: 400; }
 /* a calmer hover than the rest of the site: this is a tool, and the cards sit close together */
 .pick { position: relative; display: block; overflow: hidden; cursor: pointer; }
 .pick:hover { transform: translateY(-2px); }
