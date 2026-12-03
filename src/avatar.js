@@ -22,8 +22,24 @@ const tones = new THREE.DataTexture(new Uint8Array([140, 205, 255]), 3, 1, THREE
 tones.needsUpdate = true
 const toon = (props) => new THREE.MeshToonMaterial({ gradientMap: tones, ...props })
 
-// Resolves to { scene, animations, faces }.
-export async function loadAvatar() {
+// A person's own avatar: one self-contained GLB (its textures inside). Each mesh keeps its texture and colour and gets the same cel shading;
+// the meshes with morph targets (Blink, Happy) are the faces.
+async function loadOwn(src) {
+  const gltf = await new GLTFLoader().loadAsync(src)
+  const faces = []
+  gltf.scene.traverse((mesh) => {
+    if (!mesh.isMesh) return
+    mesh.frustumCulled = false
+    const shade = ({ map, color }) => toon({ map, color, vertexColors: !!mesh.geometry.attributes.color })
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shade) : shade(mesh.material)
+    if (mesh.morphTargetDictionary) faces.push(mesh)
+  })
+  return { scene: gltf.scene, animations: gltf.animations, faces }
+}
+
+// Resolves to { scene, animations, faces }. src: the address of someone's own GLB; without it, the site's avatar.
+export async function loadAvatar(src) {
+  if (src) return loadOwn(src)
   const loader = new THREE.TextureLoader()
   const files = [...new Set(Object.values(PARTS).map((part) => part.map))] // Outfit.webp is shared, load it once
   const [gltf, ...loaded] = await Promise.all([new GLTFLoader().loadAsync(DIR + 'Kaasijs.gltf'), ...files.map((file) => loader.loadAsync(DIR + file))])

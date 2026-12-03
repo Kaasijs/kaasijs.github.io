@@ -13,6 +13,7 @@ import { createQueue } from './queue.mjs'
 import { createRegistry } from './registry.mjs'
 import { adminRoutes } from './routes/admin.mjs'
 import { authRoutes } from './routes/auth.mjs'
+import { cardRoutes } from './routes/cards.mjs'
 import { publicRoutes } from './routes/public.mjs'
 import { createStorage, guardWrites } from './storage/index.mjs'
 
@@ -33,6 +34,7 @@ export function createApp(cfg, deps = {}) {
 
   publicRoutes(http, { cfg, store, registry, images, sync, storage })
   authRoutes(http, { cfg })
+  cardRoutes(http, { cfg, registry, queue, storage })
   adminRoutes(http, { cfg, store, registry, editor, sync, queue, trash, uploader })
 
   return {

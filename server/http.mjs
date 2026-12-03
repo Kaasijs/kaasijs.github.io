@@ -54,6 +54,22 @@ export function createHttp(cfg, { viewerFrom, log = () => {} }) {
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'json_only')
   }
 
+  // Mutations a signed-in registry person may make too (their own card, the visibility of the photos they are in); the route narrows it down.
+  function guardMember({ req, viewer }) {
+    if (!viewer) throw new HttpError(401, 'sign_in')
+    if (!viewer.admin && !viewer.person) throw new HttpError(403, 'forbidden')
+    guardOrigin(req)
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'json_only')
+  }
+
+  // An avatar upload is admin-only; its body is the GLB itself.
+  function guardAvatar({ req, viewer }) {
+    if (!viewer) throw new HttpError(401, 'sign_in')
+    if (!viewer.admin) throw new HttpError(403, 'forbidden')
+    guardOrigin(req)
+    if (!/^model\/gltf-binary(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'glb_only')
+  }
+
   // An upload is admin-only like a change, but its body is the image itself (image/jpeg, which also forces a CORS preflight).
   function guardUpload({ req, viewer }) {
     if (!viewer) throw new HttpError(401, 'sign_in')
@@ -110,5 +126,5 @@ export function createHttp(cfg, { viewerFrom, log = () => {} }) {
     }
   }
 
-  return { route, handle, json, readJson, saveBody, guardOrigin, guardMutation, guardUpload }
+  return { route, handle, json, readJson, saveBody, guardOrigin, guardMutation, guardMember, guardAvatar, guardUpload }
 }

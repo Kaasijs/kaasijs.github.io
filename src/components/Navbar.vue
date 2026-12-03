@@ -13,7 +13,7 @@ const open = ref(false) // the menu on a phone
 const accountOpen = ref(false) // the small menu under the profile picture
 const account = ref(null)
 const inAdmin = computed(() => route.path.startsWith('/admin'))
-const shown = computed(() => (inAdmin.value ? adminLinks : links)) // all of them, always: the one for this page is only grayed, so nothing moves
+const shown = computed(() => (inAdmin.value ? adminLinks.filter((link) => (link.id === 'admin-people' ? viewer.value?.admin : link.id === 'admin-card' ? viewer.value?.person : true)) : links)) // all of them, always: the one for this page is only grayed, so nothing moves
 watch(() => route.fullPath, () => { open.value = false; accountOpen.value = false })
 
 // the account menu closes on a click anywhere else and on Escape
@@ -48,8 +48,8 @@ const signIn = () => location.assign(signInUrl())
         <a v-if="viewer === null" class="chip" :href="signInUrl()" @click.prevent="signIn"><DiscordIcon />sign in</a>
       </div>
     </div>
-    <!-- admins: one chip that takes you into the admin area or back out of it, always in the same place -->
-    <RouterLink v-if="viewer?.admin" :to="inAdmin ? '/' : '/admin/gallery'" class="chip mode">{{ inAdmin ? 'exit admin' : 'admin' }}</RouterLink>
+    <!-- admins and people from the registry: one chip that takes you into the admin area or back out of it, always in the same place -->
+    <RouterLink v-if="viewer?.admin || viewer?.person" :to="inAdmin ? '/' : viewer.admin ? '/admin/gallery' : '/admin/card'" class="chip mode">{{ inAdmin ? 'exit admin' : 'admin' }}</RouterLink>
     <!-- signed in: just your picture, and the account menu opens from it -->
     <div v-if="viewer" ref="account" class="account">
       <button class="chip avatar" type="button" aria-haspopup="menu" :aria-expanded="accountOpen" :aria-label="`Account of ${viewer.name}`" @click="accountOpen = !accountOpen">
@@ -57,6 +57,7 @@ const signIn = () => location.assign(signInUrl())
       </button>
       <div v-if="accountOpen" class="account-menu" role="menu">
         <p>signed in as <b>{{ viewer.name }}</b></p>
+        <RouterLink v-if="viewer.person" class="chip" role="menuitem" :to="`/card/${encodeURIComponent(viewer.person)}`">card</RouterLink>
         <button class="chip" type="button" role="menuitem" @click="signOut">sign out</button>
       </div>
     </div>

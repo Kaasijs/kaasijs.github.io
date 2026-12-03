@@ -2,14 +2,20 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { nextTick } from 'vue'
 import Home from './pages/Home.vue'
 
+// names in a card's address are lowercase: any other spelling is replaced by the right one
+const lowerName = (to) => (to.params.name !== to.params.name.toLowerCase() ? { name: to.name, params: { name: to.params.name.toLowerCase() }, query: to.query, hash: to.hash, replace: true } : undefined)
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: Home, meta: { title: 'Kaasijs' } },
     { path: '/gallery', name: 'photos', component: () => import('./pages/Gallery.vue'), meta: { title: 'Photos · Kaasijs' } },
+    { path: '/card/:name', name: 'card', component: () => import('./pages/Card.vue'), meta: { title: 'Card · Kaasijs' }, beforeEnter: lowerName },
     // the admin pages are loaded only when opened
     { path: '/admin/gallery', name: 'admin-gallery', component: () => import('./pages/admin/Gallery.vue'), meta: { title: 'Gallery · Admin' } },
     { path: '/admin/people', name: 'admin-people', component: () => import('./pages/admin/People.vue'), meta: { title: 'People · Admin' } },
+    { path: '/admin/card', name: 'admin-card', component: () => import('./pages/admin/Card.vue'), meta: { title: 'Card · Admin' } },
+    { path: '/admin/people/:name/card', name: 'admin-person-card', component: () => import('./pages/admin/Card.vue'), meta: { title: 'Card · Admin' }, beforeEnter: lowerName },
     { path: '/edit', redirect: '/admin/gallery' }, // where the editor used to be
     { path: '/:rest(.*)*', redirect: '/' },
   ],

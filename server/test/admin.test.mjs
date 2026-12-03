@@ -49,7 +49,7 @@ test('admin routes: signed out is 401, signed in but not an admin is 403, for ev
     const anonymous = await call(ctx, method, pathname, { body })
     assert.equal(anonymous.status, 401, `${method} ${pathname}`)
     assert.deepEqual(await json(anonymous), { error: 'sign_in' })
-    for (const who of ['luna', 'stranger']) {
+    for (const who of method === 'GET' && pathname === '/api/admin/photos' ? ['stranger'] : ['luna', 'stranger']) { // the editor's list is open to a registry person (member.test.mjs), the rest is not
       const res = await call(ctx, method, pathname, { cookie: cookies[who], body })
       assert.equal(res.status, 403, `${who}: ${method} ${pathname}`)
       assert.deepEqual(await json(res), { error: 'forbidden' })

@@ -1,11 +1,15 @@
-// Puts the avatar on stage inside a host element: lit, outlined, framed from CSS variables, following the cursor.
+// Puts the avatar on stage inside a host element: lit, outlined, framed from CSS variables, following the cursor, and happy to be petted.
 import * as THREE from 'three'
+import { createHearts } from './petting.js'
 import whileVisible from './whileVisible.js'
 
 const FOV = 24
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2))
 const REACH = [0.37, 0.22] // metres of room left and right of the body, so the raised arm is never cut off
 const OUTLINE = 6 // px
+const HEAD = { up: 0.15, radius: 0.1 } // the head is a circle this far above its bone and this wide, as fractions of the avatar's height: only there does it get petted
+// Head pets: the head dips down under the hand, and it eases in and out.
+const PET = { lean: 0.24, ease: 0.1, tap: 0.9, stroke: 80 } // radians; seconds; seconds; px/s: the mouse must move faster than this over the head to pet it
 const DIRECTIONS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)])
 
 // A soft dark blob that sits on the ground under the feet.
@@ -33,6 +37,7 @@ export function startStage(host, { scene: model, animations, faces }) {
   const height = box.max.y - box.min.y
   model.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, 0)
   const pivot = new THREE.Group().add(model)
+  pivot.rotation.y = -THREE.MathUtils.degToRad(10) // turned 10 degrees to her right (the left of the screen)
 
   // lit so the brightest band shows the texture colours exactly; light mode gets a warm sun, a sky/ground fill and a floor shadow
   const sun = new THREE.DirectionalLight()
@@ -59,12 +64,15 @@ export function startStage(host, { scene: model, animations, faces }) {
   const mixer = new THREE.AnimationMixer(model)
   const clip = animations.find((a) => /wave/i.test(a.name)) ?? animations[0]
   if (clip) mixer.clipAction(clip).play()
-  const blink = faces[0]?.morphTargetDictionary?.Blink
+  const { Blink: blink, Happy: happy } = faces[0]?.morphTargetDictionary ?? {}
 
   // Outline: the model is stamped in flat ink, shifted a few pixels in eight directions,
   // then drawn normally on top. That leaves a clean silhouette of even thickness.
+  const ink = getComputedStyle(document.documentElement).getPropertyValue('--outline').trim()
+  const hearts = createHearts(height, ink)
+  scene.add(hearts.group)
   const shift = { value: new THREE.Vector2() }
-  const stamp = new THREE.MeshBasicMaterial({ color: getComputedStyle(document.documentElement).getPropertyValue('--outline').trim() })
+  const stamp = new THREE.MeshBasicMaterial({ color: ink })
   stamp.onBeforeCompile = (shader) => {
     shader.uniforms.shift = shift
     shader.vertexShader = shader.vertexShader
@@ -78,13 +86,14 @@ export function startStage(host, { scene: model, animations, faces }) {
     renderer.clear()
     scene.overrideMaterial = stamp
     const floorShown = floor.visible
-    floor.visible = false // the floor shadow is not part of the silhouette
+    floor.visible = hearts.group.visible = false // the floor shadow and the hearts are not part of the silhouette
     for (const [dx, dy] of DIRECTIONS) {
       shift.value.set((dx * OUTLINE * 2) / size.w, (dy * OUTLINE * 2) / size.h)
       renderer.render(scene, camera)
     }
     scene.overrideMaterial = null
     floor.visible = floorShown
+    hearts.group.visible = true
     renderer.clearDepth()
     renderer.render(scene, camera)
   }
@@ -113,16 +122,21 @@ export function startStage(host, { scene: model, animations, faces }) {
   // The head and eyes follow the cursor. What counts is where the cursor is relative to the head on screen (the
   // avatar stands wherever the page puts it), so the head looks straight ahead when the cursor is right on it.
   // The turn is eased so it glides, and handed to the bones after the animation has posed them.
-  const pointer = { x: 0, y: 0, inside: false }
+  // A finger has no hover, so on touch it pets while the finger rests on the avatar, and a tap pets for a moment.
+  const pointer = { x: 0, y: 0, inside: false, touch: false, down: false, tap: 0, moved: 0, speed: 0 } // moved: px since the last frame, speed: px/s, smoothed
   const aim = { x: 0, y: 0 } // -1..1, from the head to the cursor
   const look = { yaw: 0, pitch: 0 } // neck and head
   const gaze = { yaw: 0, pitch: 0 } // eyes: quicker and a little wider than the head
-  const onMove = (e) => { Object.assign(pointer, { x: e.clientX, y: e.clientY, inside: true }) }
+  const pet = { k: 0 } // how petted it is (0..1, eased)
+  const onMove = (e) => { if (pointer.inside) pointer.moved += Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y); pointer.x = e.clientX; pointer.y = e.clientY; pointer.inside = true; pointer.touch = e.pointerType === 'touch' }
+  const onDown = (e) => { onMove(e); pointer.down = true; pointer.tap = PET.tap }
+  const onUp = () => { pointer.down = false }
   const onLeave = () => { pointer.inside = false }
   const theming = new MutationObserver(() => { applyTheme(); draw() }) // the theme toggle relights the model live
   theming.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-  addEventListener('pointermove', onMove)
-  document.documentElement.addEventListener('pointerleave', onLeave)
+  const listening = new AbortController() // window listeners, all taken off again in one go
+  for (const [type, fn] of [['pointermove', onMove], ['pointerdown', onDown], ['pointerup', onUp], ['pointercancel', onUp]]) addEventListener(type, fn, { passive: true, signal: listening.signal })
+  document.documentElement.addEventListener('pointerleave', onLeave, { signal: listening.signal })
   const [neck, head, eyeL, eyeR] = ['Neck', 'Head', 'Eye.L', 'Eye.R'].map((name) => model.getObjectByName(name.replace('.', '')) ?? model.getObjectByName(name))
   if (!head) console.warn('[stage] no "Head" bone: the head will not follow the cursor')
   const rad = THREE.MathUtils.degToRad
@@ -131,28 +145,57 @@ export function startStage(host, { scene: model, animations, faces }) {
 
   const turns = [[neck, 0.4, look], [head, 0.6, look], [eyeL, 1, gaze], [eyeR, 1, gaze]]
     .filter(([bone]) => bone)
-    .map(([bone, share, angles]) => ({ bone, share, angles, q: new THREE.Quaternion(), euler: new THREE.Euler(0, 0, 0, 'YXZ') }))
+    .map(([bone, share, angles]) => ({ bone, share, angles, lean: angles === look ? share : 0, q: new THREE.Quaternion(), euler: new THREE.Euler(0, 0, 0, 'YXZ') }))
   const headAt = new THREE.Vector3()
+  const headTop = new THREE.Vector3()
+  const heartsFrom = new THREE.Vector3(0, height * 0.85, 0) // stays here when the model has no head bone
 
   const stop = whileVisible(host, (dt, elapsed) => {
     for (const { bone, q } of turns) bone.quaternion.multiply(q.invert()) // take last frame's turn off, in case no clip rewrites this bone
-    mixer.update(dt)
+    mixer.update(dt * (1 - 0.5 * pet.k)) // the wave slows to half speed while petted
 
-    // where the head is on screen, in pixels, so the aim is measured from it
-    if (head && pointer.inside) {
+    // where the cursor is in the box, and where the head is on screen, in pixels, so the aim is measured from it
+    let over = false
+    aim.x = aim.y = 0 // cursor left the window: back to centre
+    if (pointer.inside) {
       const box = host.getBoundingClientRect()
-      head.getWorldPosition(headAt).project(camera)
-      const reach = Math.min(innerWidth, 900) * 0.4 // this far from the head counts as looking all the way round
-      aim.x = THREE.MathUtils.clamp((pointer.x - (box.left + ((headAt.x + 1) / 2) * box.width)) / reach, -1, 1)
-      aim.y = THREE.MathUtils.clamp((pointer.y - (box.top + ((1 - headAt.y) / 2) * box.height)) / reach, -1, 1)
-    } else aim.x = aim.y = 0 // cursor left the window: back to centre
+      if (head) {
+        head.getWorldPosition(headAt)
+        headTop.copy(headAt).y += HEAD.up * height + HEAD.radius * height
+        headAt.y += HEAD.up * height
+        headAt.project(camera)
+        headTop.project(camera)
+        const cx = box.left + ((headAt.x + 1) / 2) * box.width
+        const cy = box.top + ((1 - headAt.y) / 2) * box.height
+        over = Math.hypot(pointer.x - cx, pointer.y - cy) < ((headAt.y - headTop.y) * -1 * box.height) / 2 // on the head: within its radius, in pixels
+        const reach = Math.min(innerWidth, 900) * 0.4 // this far from the head counts as looking all the way round
+        aim.x = THREE.MathUtils.clamp((pointer.x - (box.left + ((headAt.x + 1) / 2) * box.width)) / reach, -1, 1)
+        aim.y = THREE.MathUtils.clamp((pointer.y - (box.top + ((1 - headAt.y) / 2) * box.height)) / reach, -1, 1)
+      }
+    }
 
-    look.yaw += (aim.x * MAX.yaw - look.yaw) * 0.08
-    look.pitch += (aim.y * MAX.pitch - look.pitch) * 0.08
-    gaze.yaw += (aim.x * EYE.yaw - gaze.yaw) * 0.2
-    gaze.pitch += (aim.y * EYE.pitch - gaze.pitch) * 0.2
-    for (const { bone, share, angles, q, euler } of turns) bone.quaternion.multiply(q.setFromEuler(euler.set(angles.pitch * share, angles.yaw * share, 0)))
-    if (blink !== undefined) for (const face of faces) face.morphTargetInfluences[blink] = Math.max(0, 1 - Math.abs((elapsed % 4) - 0.1) / 0.1) // blink every 4s
+    // petted while the cursor is on the avatar, or a finger rests on it (a tap counts for a moment)
+    pointer.tap = Math.max(0, pointer.tap - dt)
+    if (dt > 0) pointer.speed += (pointer.moved / dt - pointer.speed) * (1 - Math.exp(-dt / 0.15))
+    pointer.moved = 0
+    const petting = over && (pointer.touch ? pointer.down || pointer.tap > 0 : pointer.speed > PET.stroke) // a mouse has to stroke: resting on the head does nothing
+    pet.k += ((petting ? 1 : 0) - pet.k) * (1 - Math.exp(-dt / PET.ease)) // back to idle in about 0.4s
+    const calm = 1 - 0.7 * pet.k // it stops chasing the cursor and enjoys it
+
+    look.yaw += (aim.x * MAX.yaw * calm - look.yaw) * 0.08
+    look.pitch += (aim.y * MAX.pitch * calm - look.pitch) * 0.08
+    gaze.yaw += (aim.x * EYE.yaw * calm - gaze.yaw) * 0.2
+    gaze.pitch += (aim.y * EYE.pitch * calm - gaze.pitch) * 0.2
+    for (const { bone, share, angles, lean, q, euler } of turns) bone.quaternion.multiply(q.setFromEuler(euler.set(angles.pitch * share + PET.lean * pet.k * lean, angles.yaw * share, 0)))
+
+    // blink every 4s; petted, the eyes close in contentment (the model's Happy shape alone only moves the mouth and brows a little)
+    const blinking = Math.max(0, 1 - Math.abs((elapsed % 4) - 0.1) / 0.1, pet.k)
+    for (const face of faces) {
+      if (blink !== undefined) face.morphTargetInfluences[blink] = blinking
+      if (happy !== undefined) face.morphTargetInfluences[happy] = pet.k
+    }
+    if (head) head.getWorldPosition(heartsFrom)
+    hearts.update(dt, petting, heartsFrom)
     draw()
   })
 
@@ -160,8 +203,8 @@ export function startStage(host, { scene: model, animations, faces }) {
     stop()
     resizing.disconnect()
     theming.disconnect()
-    removeEventListener('pointermove', onMove)
-    document.documentElement.removeEventListener('pointerleave', onLeave)
+    listening.abort()
+    hearts.dispose()
     renderer.dispose()
   }
 }

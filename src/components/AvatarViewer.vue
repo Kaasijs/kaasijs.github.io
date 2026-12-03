@@ -3,13 +3,14 @@ import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { loadAvatar } from '../avatar.js'
 import { startStage } from '../stage.js'
 
+const props = defineProps({ src: { type: String, default: '' } }) // someone's own GLB; without it, the site's avatar
 const host = ref(null)
 const failed = ref(false) // no WebGL, or the model did not load: show the picture instead
 let stop
 
 onMounted(async () => {
   try {
-    stop = startStage(host.value, await loadAvatar())
+    stop = startStage(host.value, await loadAvatar(props.src))
   } catch (err) {
     console.error('[AvatarViewer]', err)
     failed.value = true
@@ -20,7 +21,7 @@ onBeforeUnmount(() => stop?.())
 
 <template>
   <div ref="host" class="avatar">
-    <img v-if="failed" src="/assets/avatar.webp" alt="Kaasijs avatar" />
+    <img v-if="failed && !src" src="/assets/avatar.webp" alt="Kaasijs avatar" />
   </div>
 </template>
 

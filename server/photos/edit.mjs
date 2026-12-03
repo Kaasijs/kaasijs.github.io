@@ -28,9 +28,10 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
   const fail = (plan, code) => Object.assign(plan, { status: 'error', error: code, changes: [] })
 
   // what these ops would do to one photo, from the index alone (no I/O)
-  function planOne(id, ops) {
+  // only: when given, a photo it says no to is answered exactly like one that does not exist
+  function planOne(id, ops, only) {
     const rec = store.get(id)
-    if (!rec) return { id, status: 'error', error: 'not_found', changes: [] }
+    if (!rec || (only && !only(rec))) return { id, status: 'error', error: 'not_found', changes: [] }
     if (rec.status !== 'ok') return { id, status: 'error', error: 'photo_unavailable', changes: [] }
     const { next, keys, changes } = applyOps(rec, registry.accessNamesOf(id), ops)
     return { id, rec, next, keys, changes, status: keys.length ? 'ok' : 'unchanged' }
@@ -122,9 +123,9 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
   }
 
   // Runs inside the queue, so no scan or other edit changes the index while this goes on.
-  async function apply(ids, ops) {
+  async function apply(ids, ops, only) {
     await Promise.all([prune(backupDir, 30), prune(workDir, 7)])
-    const planned = ids.map((id) => planOne(id, ops)) // planned again now: this is the freshest view
+    const planned = ids.map((id) => planOne(id, ops, only)) // planned again now: this is the freshest view
     const fileJobs = planned.filter((plan) => plan.status === 'ok' && plan.keys.some((key) => key !== 'access'))
     if (fileJobs.length) await fileStage(fileJobs)
     const accessJobs = planned.filter((plan) => plan.status === 'ok' && plan.keys.includes('access')) // only photos whose file part went through
@@ -139,13 +140,14 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
   return {
     planOne,
     // body: { ids, ops, dryRun? }. A dry run only looks at the index and works even while writes are off.
-    async edit(body) {
+    // only: (record) => boolean limits it to some photos (see planOne)
+    async edit(body, only) {
       const { ids, ops, dryRun = false } = body && typeof body === 'object' ? body : {}
       const wanted = validateIds(ids)
       const clean = validateOps(ops)
-      if (dryRun === true) return answer(true, wanted.map((id) => planOne(id, clean)))
+      if (dryRun === true) return answer(true, wanted.map((id) => planOne(id, clean, only)))
       if (!writeToBox) throw new HttpError(503, 'read_only')
-      return queue.run(() => apply(wanted, clean))
+      return queue.run(() => apply(wanted, clean, only))
     },
   }
 }

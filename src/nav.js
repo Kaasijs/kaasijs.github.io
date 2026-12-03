@@ -7,7 +7,9 @@ export default [
 ]
 
 // The navbar inside /admin: the ids are route names.
+// (card: only for someone who is in the people list; people: admins only, see Navbar)
 export const adminLinks = [
+  { id: 'admin-card', label: 'card', to: '/admin/card' },
   { id: 'admin-gallery', label: 'gallery', to: '/admin/gallery' },
   { id: 'admin-people', label: 'people', to: '/admin/people' },
 ]

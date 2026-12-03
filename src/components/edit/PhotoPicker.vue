@@ -12,6 +12,7 @@ defineProps({
   error: { type: String, default: '' },
   multi: { type: Boolean, default: false },
   pending: { type: Number, default: 0 }, // duplicates view: photos not compared by look yet
+  member: Boolean, // a person, not an admin: no duplicates view
 })
 const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'more'])
 </script>
@@ -32,7 +33,7 @@ const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'mo
       <option value="title-desc">title Z to A</option>
     </select>
     <label class="check"><input v-model="filters.incomplete" type="checkbox" /> missing a title, date or people</label>
-    <label class="check"><input v-model="filters.duplicates" type="checkbox" /> duplicates</label>
+    <label v-if="!member" class="check"><input v-model="filters.duplicates" type="checkbox" /> duplicates</label>
   </div>
 
   <div class="status">

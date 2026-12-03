@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import * as api from '../../api.js'
+import { viewer } from '../../photoStore.js'
 import AdminGate from '../../components/edit/AdminGate.vue'
 import BulkBar from '../../components/edit/BulkBar.vue'
 import PhotoPicker from '../../components/edit/PhotoPicker.vue'
@@ -9,6 +10,7 @@ import { useLibrary } from '../../components/edit/useLibrary.js'
 
 // The photo editor: pick photos, change their details. Everything here is enforced by the server too.
 const ready = ref(false)
+const member = computed(() => !viewer.value?.admin) // a registry person who is not an admin: only their own photos, only their visibility (the server holds to it too)
 const people = ref([])
 const scan = ref(null)
 const { items, known, total, next, loading, error, filters, pending, selected, multi, load, toggle, toggleMulti, selectShown, clear, addPhotos, remove, patch } = useLibrary()
@@ -57,6 +59,7 @@ async function rescan() {
 
 async function start() {
   ready.value = true
+  if (member.value) return load(true)
   await Promise.all([load(true), loadPeople(), api.admin.scanStatus().then((s) => { scan.value = s }, () => {})])
   followScan()
 }
@@ -81,8 +84,8 @@ function onApplied(results) {
 </script>
 
 <template>
-  <AdminGate @ready="start">
-    <div class="bar">
+  <AdminGate members @ready="start">
+    <div v-if="!member" class="bar">
       <span class="scan" :title="scanTitle" aria-live="polite">{{ scanText }}</span>
       <UploadBox @added="addPhotos" />
       <button class="chip" type="button" :disabled="scan?.state === 'running'" @click="rescan">rescan</button>
@@ -100,6 +103,7 @@ function onApplied(results) {
           :error="error"
           :multi="multi"
           :pending="pending"
+          :member="member"
           @toggle="toggle"
           @toggle-multi="toggleMulti"
           @select-shown="selectShown"
@@ -107,7 +111,7 @@ function onApplied(results) {
           @more="load(false)"
         />
       </div>
-      <BulkBar :ids="selectedIds" :records="known" :people="peopleNames" @applied="onApplied" @clear="clear" @trashed="onTrashed" />
+      <BulkBar :ids="selectedIds" :records="known" :people="peopleNames" :member="member" @applied="onApplied" @clear="clear" @trashed="onTrashed" />
     </div>
   </AdminGate>
 </template>

@@ -4,8 +4,9 @@ import * as api from '../../api.js'
 import { setViewer, signOut } from '../../photoStore.js'
 import DiscordIcon from '../DiscordIcon.vue'
 
-// The frame of every admin page: who may look. The page's own content (the slot) only shows for an admin, and `ready`
-// fires when it may start loading its data. Everything is enforced by the server too: this only shows what an admin may do.
+// The frame of every admin page: who may look. The page's own content (the slot) only shows for an admin (or, on the pages that say
+// `members`, a person from the registry), and `ready` fires when it may start loading its data. Everything is enforced by the server too: this only shows what an admin may do.
+const props = defineProps({ members: Boolean })
 const emit = defineEmits(['ready'])
 
 const state = ref('loading') // loading, offline, signedOut, noAccess or ready
@@ -17,7 +18,7 @@ async function boot() {
     const me = await api.me()
     who.value = me.name ?? ''
     setViewer(me.signedIn ? { name: me.name, person: me.person, admin: me.admin } : null) // the navbar shows sign in or sign out from this
-    state.value = !me.signedIn ? 'signedOut' : me.admin ? 'ready' : 'noAccess'
+    state.value = !me.signedIn ? 'signedOut' : me.admin || (props.members && me.person) ? 'ready' : 'noAccess'
   } catch {
     state.value = 'offline'
     return
@@ -42,7 +43,7 @@ onMounted(boot)
     </section>
 
     <section v-else-if="state === 'noAccess'" class="card message">
-      <p>You are signed in as {{ who }}, but only admins can edit photos.</p>
+      <p>You are signed in as {{ who }}, but {{ members ? 'only people on the site' : 'only admins' }} can edit here.</p>
       <button class="chip on" type="button" @click="signOut">sign out</button>
     </section>
 
@@ -52,7 +53,7 @@ onMounted(boot)
 
 <style>
 /* the form controls of the whole editor, so the pieces share one look: pills, the pink field colour, a visible focus */
-.edit input[type='text'], .edit input[type='search'], .edit input[type='datetime-local'], .edit select, .edit textarea {
+.edit input[type='text'], .edit input[type='url'], .edit input[type='search'], .edit input[type='datetime-local'], .edit select, .edit textarea {
   min-width: 0;
   padding: 8px 16px;
   border: 0;

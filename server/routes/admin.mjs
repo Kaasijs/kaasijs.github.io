@@ -7,18 +7,24 @@ import { findDuplicates } from '../photos/duplicates.mjs'
 import { compareBy, filterPhotos, pageOf } from '../photos/search.mjs'
 import { adminRecord } from '../photos/views.mjs'
 import { knownPeople } from '../people.mjs'
-import { lowerName } from '../policy.mjs'
+import { isSafe } from '../ids.mjs'
+import { lowerName, taggedIn } from '../policy.mjs'
 
 const needAdmin = ({ viewer }) => {
   if (!viewer) throw new HttpError(401, 'sign_in')
   if (!viewer.admin) throw new HttpError(403, 'forbidden')
+}
+// the editor is open to a signed-in registry person too, narrowed to the photos they are in (see below)
+const needMember = ({ viewer }) => {
+  if (!viewer) throw new HttpError(401, 'sign_in')
+  if (!viewer.admin && !viewer.person) throw new HttpError(403, 'forbidden')
 }
 const objectOf = (body) => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'bad_json')
   return body
 }
 
-export function adminRoutes({ route, json, readJson, guardMutation, guardUpload }, { cfg, store, registry, editor, sync, queue, trash, uploader }) {
+export function adminRoutes({ route, json, readJson, guardMutation, guardMember, guardUpload }, { cfg, store, registry, editor, sync, queue, trash, uploader }) {
   const syncStatus = () => {
     const { errors, skipped, ...rest } = sync.status
     return { ...rest, errors: errors.length, skipped: skipped.length, problems: [...errors.slice(0, 50), ...skipped.slice(0, 50)], queued: queue.size }
@@ -33,23 +39,28 @@ export function adminRoutes({ route, json, readJson, guardMutation, guardUpload 
   // ?duplicates=1 lists only the photos that have a copy (same file, or alike), group by group with the biggest file first, each with
   //   dup: { group, kind: 'same' | 'similar', size, first }, all at once: { items, next: null, total, pending } where pending is how many
   //   photos have no fingerprint yet (they are still compared by file)
+  // A member (a registry person who is not an admin) gets the same list, but only of the photos they are tagged in, chosen before anything
+  // else (filters, order, totals, pages), without who else may see them, and never the duplicates view.
   route('GET', '/api/admin/photos', (ctx) => {
-    needAdmin(ctx)
+    needMember(ctx)
+    const member = !ctx.viewer.admin
+    if (member && ctx.url.searchParams.get('duplicates') === '1') throw new HttpError(403, 'forbidden')
     const { searchParams } = ctx.url
     const asked = Number.parseInt(searchParams.get('limit') ?? '', 10)
     const limit = asked >= 1 ? Math.min(asked, 200) : 60
     const visibility = searchParams.get('visibility') ?? ''
     const filters = {
       q: (searchParams.get('q') ?? '').slice(0, 100),
-      person: (searchParams.get('person') ?? '').slice(0, 100),
+      person: member ? '' : (searchParams.get('person') ?? '').slice(0, 100),
       visibility: ['public', 'unlisted', 'private'].includes(visibility) ? visibility : '',
       incomplete: searchParams.get('incomplete') === '1',
     }
-    const record = (photo) => adminRecord(photo, cfg.baseUrl, registry.accessNamesOf(photo.id))
+    const record = (photo) => adminRecord(photo, cfg.baseUrl, member ? undefined : registry.accessNamesOf(photo.id))
+    const all = member ? store.all().filter((photo) => taggedIn(photo, ctx.viewer)) : store.all()
     appendVary(ctx.res, 'Cookie')
 
     if (searchParams.get('duplicates') === '1') {
-      const groups = findDuplicates(store.all())
+      const groups = findDuplicates(all)
       const passing = new Set(filterPhotos(groups.flatMap((group) => group.ids.map((id) => store.get(id))), filters).map((photo) => photo.id))
       const items = groups.flatMap((group, g) => group.ids
         .filter((id) => passing.has(id))
@@ -58,15 +69,31 @@ export function adminRoutes({ route, json, readJson, guardMutation, guardUpload 
     }
 
     const compare = compareBy(searchParams.get('sort'))
-    const matches = filterPhotos(store.all(), filters).sort(compare)
+    const matches = filterPhotos(all, filters).sort(compare)
     const { items, next } = pageOf(matches, { limit, cursor: searchParams.get('cursor') }, compare)
     json(ctx.res, 200, { items: items.map(record), next, total: matches.length })
   })
 
+  // One photo for the editor. A photo that is not there and one a member is not in are the same 404.
+  route('GET', /^\/api\/admin\/photos\/([^/]+)$/, (ctx) => {
+    needMember(ctx)
+    let id = ''
+    try { id = decodeURIComponent(ctx.params[0]) } catch {}
+    const photo = isSafe(id) && store.get(id)
+    if (!photo || (!ctx.viewer.admin && !taggedIn(photo, ctx.viewer))) throw new HttpError(404, 'not_found')
+    appendVary(ctx.res, 'Cookie')
+    json(ctx.res, 200, { photo: adminRecord(photo, cfg.baseUrl, ctx.viewer.admin ? registry.accessNamesOf(photo.id) : undefined) })
+  })
+
   // PATCH /api/admin/photos { ids, ops, dryRun? } -> { dryRun, summary, results, rev }
+  // A member may only set the visibility of the photos they are in: any other field is a 403 for the whole request, decided before a photo
+  // is looked at, and a photo they are not in answers 'not_found' like one that does not exist.
   route('PATCH', '/api/admin/photos', async (ctx) => {
-    guardMutation(ctx)
-    json(ctx.res, 200, await editor.edit(objectOf(await readJson(ctx.req))))
+    guardMember(ctx)
+    const body = objectOf(await readJson(ctx.req))
+    if (ctx.viewer.admin) return json(ctx.res, 200, await editor.edit(body))
+    if (!Array.isArray(body.ops) || !body.ops.every((op) => op?.field === 'visibility')) throw new HttpError(403, 'forbidden')
+    json(ctx.res, 200, await editor.edit(body, (rec) => taggedIn(rec, ctx.viewer)))
   })
 
   // POST /api/admin/trash { ids } -> { results }: moves the originals to /photos/trash on the box and drops the photos from the library

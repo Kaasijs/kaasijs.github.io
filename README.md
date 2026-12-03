@@ -59,6 +59,20 @@ Click a photo to edit it; the edit panel is always beside the grid, so the grid 
 
 Saving rewrites the XMP inside the original on the box. Before that the old file is kept in `DATA_DIR/backup` for 30 days, the result is read back and the upload is checked by hash. Nothing is written to the box unless `WRITE_TO_BOX=1`; without it the editor is read-only.
 
+## Person cards
+
+Everyone in the people registry has a public card at `/card/<name>` (for example `https://www.kaasijs.com/card/rooni`; names are lowercase, any other spelling is redirected): the profile picture or their own 3D avatar, name, a tagline (80 characters, one line), a biography (600, line breaks kept, always shown as plain text) and up to 12 links. A link has a platform (telegram, discord, instagram, youtube, tiktok, bluesky, spotify or github, styled like the buttons on the home page), an optional text (40) and an http(s) address (300). `kaasijs` shows the site's own avatar. A name that is not in the registry shows a "nobody here" page. The Discord ID is never part of a card. `/admin/people` links every name to its card.
+
+| Who | May |
+|---|---|
+| anyone | read a card (`GET /api/cards/<name>`) and the avatar file (`/avatars/<hash>.glb`, only while a card uses it) |
+| a signed-in person in the registry | edit their own card in **admin > card** (`/admin/card`); open the editor (`/admin/gallery`) with only the photos they are tagged in (private ones too), and change their **visibility** (public, unlisted, private) |
+| an admin | everything, and edit any card via **admin > people > card** (`/admin/people/<name>/card`); only an admin adds or removes avatars |
+
+A person cannot see, count, search or change any other photo: for them it answers exactly like a photo that does not exist. A change to any field but visibility is refused (403) for the whole request, and they cannot use duplicates, uploads, trash, people, scans or avatars. Making a photo non-public also switches its favorite mark off (the server does that). Card data lives in `people.json` as an optional `card` on each entry (`{ "name", "discord"?, "card"?: { "tagline"?, "bio"?, "links"?, "avatar"? } }`), written like the rest of the registry (box first, old copy in `/photos/meta/history`). A server running the older code drops `card` the next time it saves a person, so deploy this version before filling in cards.
+
+An avatar is one self-contained, uncompressed `.glb` (glTF 2, textures inside, at most 10 MB, checked by its header and length), uploaded by an admin on the card editor. It is stored on the box in `/photos/avatars/<16 hex of its hash>.glb` (never overwritten; a removed or replaced one moves to `/photos/trash`) and shown on the card with the site's cel shading and outline. The head follows the cursor and is petted like the home avatar when the model has bones named `Head` and `Neck` and morph targets `Blink` and `Happy`; without them it just stands there.
+
 ## Configuration
 
 The photo server reads `.env` (copy `.env.example`; it is gitignored and holds secrets, so it is never committed). The site only has one setting, `VITE_API_URL`, in `.env.development` and `.env.production`; it is an address, not a secret, and those files are committed.
@@ -98,7 +112,7 @@ Public images are cached for 5 minutes, so a photo that just became private can 
 | `server/` | the photo server: sessions and Discord login, who may see what (`policy.mjs`), the Storage Box adapter, sync, the edit pipeline. Tests sit in `server/test/` |
 | `shared/fields.js` | the editable fields, used by the server and the editor |
 | `src/api.js`, `src/photoStore.js`, `src/usePhoto.js` | talking to the server, the shared list of photos and who is signed in, the photo dialog |
-| `src/pages/`, `src/router.js` | home (`/`), gallery (`/gallery`, sortable), admin (`/admin/gallery` and `/admin/people`, loaded on demand) |
+| `src/pages/`, `src/router.js` | home (`/`), gallery (`/gallery`, sortable), a person's card (`/card/<name>`), admin (`/admin/gallery`, `/admin/people` and `/admin/card`, loaded on demand) |
 | `src/components/edit/` | the editor's pieces: admin frame, picker, edit form (`BulkBar`), upload box, people tab |
 | `src/styles/base.css` | design tokens (colours, shadows, radius), shared `.chip` and `.card`, page transition |
 | `src/avatar.js`, `src/stage.js`, `src/components/AvatarViewer.vue` | the 3D avatar: materials, then lighting, outline and framing |

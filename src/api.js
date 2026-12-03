@@ -38,7 +38,23 @@ export const photos = (params = {}) => call(`/api/photos?${query(params)}`) // t
 export const downloadUrl = (id) => `${API}/api/photos/${encodeURIComponent(id)}/download` // the original JPEG, as a file to save
 export const photo = (id) => call(`/api/photos/${encodeURIComponent(id)}`) // one photo for a link to it, unlisted ones too: { photo }
 
+export const card = (name) => call(`/api/cards/${encodeURIComponent(name)}`) // { card: { name, tagline, bio, links, avatar } }, for anyone
+
 export const admin = {
+  photo: (id) => call(`/api/admin/photos/${encodeURIComponent(id)}`), // { photo }
+  saveCard: (name, card) => call(`/api/admin/cards/${encodeURIComponent(name)}`, { method: 'PUT', body: card }), // { card }
+  removeAvatar: (name) => call(`/api/admin/cards/${encodeURIComponent(name)}/avatar/remove`, { method: 'POST' }),
+  async uploadAvatar(name, file) { // the GLB itself is the body -> { card }
+    let res
+    try {
+      res = await fetch(`${API}/api/admin/cards/${encodeURIComponent(name)}/avatar`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'model/gltf-binary' }, body: file })
+    } catch {
+      throw new ApiError(0, 'offline')
+    }
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new ApiError(res.status, data?.error ?? 'error')
+    return data
+  },
   photos: (params) => call(`/api/admin/photos?${query(params)}`), // { items, next, total }
   edit: (ids, ops, dryRun = false) => call('/api/admin/photos', { method: 'PATCH', body: { ids, ops, dryRun } }), // { dryRun, summary, results }
   people: () => call('/api/admin/people'), // { people: [{ name, discord?, photos, registered }] }

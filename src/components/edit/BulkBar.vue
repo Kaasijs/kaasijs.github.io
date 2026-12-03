@@ -13,6 +13,7 @@ const props = defineProps({
   ids: { type: Array, required: true },
   records: { type: Map, required: true },
   people: { type: Array, default: () => [] }, // known names, offered while typing
+  member: Boolean, // a person, not an admin: only the visibility of their photos, and no trash
 })
 const emit = defineEmits(['applied', 'clear', 'trashed'])
 
@@ -95,7 +96,7 @@ watch(initial, fill, { immediate: true })
 const edit = (field, value) => { form[field.key] = value; edited.add(field.key) } // a photo made unlisted or private stops being a favorite: the server does that (the preview shows it)
 const mixed = (field) => initial.value.mixed[field.key] && !edited.has(field.key)
 // the sharing list only matters for private photos, and only public photos can be favorites
-const fields = computed(() => FIELDS.filter((field) => (field.key !== 'access' || form.visibility === 'private') && (field.key !== 'favorite' || form.visibility === 'public')))
+const fields = computed(() => FIELDS.filter((field) => (!props.member || field.key === 'visibility') && (field.key !== 'access' || form.visibility === 'private') && (field.key !== 'favorite' || form.visibility === 'public')))
 
 function listOps(field) {
   const { all, some: onlySome } = initial.value.lists[field.key]
@@ -239,12 +240,12 @@ async function trash() {
 
       <div class="more">
         <button class="chip" type="button" @click="download">download{{ ids.length > 1 ? ` ${Math.min(ids.length, DOWNLOADS)}` : '' }}</button>
-        <template v-if="asking">
+        <template v-if="!member && asking">
           <span class="ask">move {{ ids.length === 1 ? 'this photo' : `${ids.length} photos` }} to /photos/trash on the box? Nothing is deleted.</span>
           <button class="chip danger" type="button" :disabled="busy" @click="trash">move</button>
           <button class="chip" type="button" :disabled="busy" @click="asking = false">cancel</button>
         </template>
-        <button v-else class="chip" type="button" @click="asking = true">move to trash</button>
+        <button v-else-if="!member" class="chip" type="button" @click="asking = true">move to trash</button>
       </div>
 
       <progress v-if="busy && progress.total > CHUNK" :value="progress.done" :max="progress.total" />

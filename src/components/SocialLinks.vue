@@ -3,24 +3,42 @@ import { siTelegram, siDiscord, siInstagram, siYoutube, siTiktok, siBluesky, siS
 
 const insta = 'radial-gradient(circle at 30% 107%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285aeb 90%)'
 
-// [icon, handle, link, tile background, logo colour] — styled after each site's own favicon
-const links = [
-  [siTelegram, '@kaasijs', 'https://t.me/kaasijs', '#fff', '#26a5e4'],
-  [siDiscord, '@kaasijs', 'https://discordapp.com/users/1133811648747016242', '#5865f2', '#fff'],
-  [siInstagram, '@kaas.ijs', 'https://www.instagram.com/kaas.ijs/', insta, '#fff'],
-  [siYoutube, '@cheese_ice_cream', 'https://www.youtube.com/@cheese_ice_cream', '#fff', '#ff0000'],
-  [siTiktok, '@kaasijstwink', 'https://www.tiktok.com/@kaasijstwink', '#000', '#fff'],
-  [siBluesky, '@kaasijs.bsky.social', 'https://bsky.app/profile/kaasijs.bsky.social', '#fff', '#1185fe'],
-  [siSpotify, "what I'm listening to", 'https://open.spotify.com/user/31kuds4gvqf3ldm6mgi4k7spsshi', '#121212', '#1ed760'],
-  [siGithub, '@Kaasijs', 'https://github.com/Kaasijs', '#fff', '#181717'],
-]
+// per platform (see shared/platforms.js): [icon, tile background, logo colour] — styled after each site's own favicon
+const LOOK = {
+  telegram: [siTelegram, '#fff', '#26a5e4'],
+  discord: [siDiscord, '#5865f2', '#fff'],
+  instagram: [siInstagram, insta, '#fff'],
+  youtube: [siYoutube, '#fff', '#ff0000'],
+  tiktok: [siTiktok, '#000', '#fff'],
+  bluesky: [siBluesky, '#fff', '#1185fe'],
+  spotify: [siSpotify, '#121212', '#1ed760'],
+  github: [siGithub, '#fff', '#181717'],
+}
+
+// The home page's own links; a person's card passes theirs: [{ platform, label?, url }]
+const props = defineProps({
+  links: {
+    type: Array,
+    default: () => [
+      { platform: 'telegram', label: '@kaasijs', url: 'https://t.me/kaasijs' },
+      { platform: 'discord', label: '@kaasijs', url: 'https://discordapp.com/users/1133811648747016242' },
+      { platform: 'instagram', label: '@kaas.ijs', url: 'https://www.instagram.com/kaas.ijs/' },
+      { platform: 'youtube', label: '@cheese_ice_cream', url: 'https://www.youtube.com/@cheese_ice_cream' },
+      { platform: 'tiktok', label: '@kaasijstwink', url: 'https://www.tiktok.com/@kaasijstwink' },
+      { platform: 'bluesky', label: '@kaasijs.bsky.social', url: 'https://bsky.app/profile/kaasijs.bsky.social' },
+      { platform: 'spotify', label: "what I'm listening to", url: 'https://open.spotify.com/user/31kuds4gvqf3ldm6mgi4k7spsshi' },
+      { platform: 'github', label: '@Kaasijs', url: 'https://github.com/Kaasijs' },
+    ],
+  },
+})
+const handle = (link) => link.label || new URL(link.url).hostname.replace(/^www\./, '')
 </script>
 
 <template>
   <div class="socials">
-    <a v-for="[icon, handle, href, bg, fg] in links" :key="href" class="card" :href="href" target="_blank" rel="noopener">
-      <svg :class="icon.slug" :style="{ background: bg, fill: fg }" viewBox="0 0 24 24" aria-hidden="true"><path :d="icon.path" /></svg>
-      <span><strong>{{ icon.title }}</strong><small>{{ handle }}</small></span>
+    <a v-for="link in props.links" :key="link.url" class="card" :href="link.url" target="_blank" rel="noopener noreferrer">
+      <svg :class="LOOK[link.platform][0].slug" :style="{ background: LOOK[link.platform][1], fill: LOOK[link.platform][2] }" viewBox="0 0 24 24" aria-hidden="true"><path :d="LOOK[link.platform][0].path" /></svg>
+      <span><strong>{{ LOOK[link.platform][0].title }}</strong><small>{{ handle(link) }}</small></span>
     </a>
   </div>
 </template>

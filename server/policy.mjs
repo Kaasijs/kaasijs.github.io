@@ -20,6 +20,9 @@ export function canView(photo, viewer, access) {
   return false
 }
 
+// the member scope: a signed-in registry person sees and edits (visibility only) the readable photos they are tagged in
+export const taggedIn = (photo, viewer) => photo.status === 'ok' && !!viewer?.keys.size && photo.people.some((name) => viewer.keys.has(normName(name)))
+
 export const visibleTo = (photos, viewer, access) => photos.filter((photo) => canView(photo, viewer, access))
 
 // What the site lists (gallery, home, people filter): what the viewer may see, readable, and not unlisted. An unlisted photo can be

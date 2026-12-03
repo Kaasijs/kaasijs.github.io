@@ -4,12 +4,13 @@
 // that worked does it take effect here. While writes are off the box refuses, so nothing changes.
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { cleanCard } from './cards.mjs'
 import { HttpError } from './errors.mjs'
 import { isSafe } from './ids.mjs'
 import { lowerName, normName } from './policy.mjs'
 import { readSynced } from './storage/synced.mjs'
 
-export const PEOPLE_FILE = '/photos/meta/people.json' // [{ name, discord? }]
+export const PEOPLE_FILE = '/photos/meta/people.json' // [{ name, discord?, card? }]: card is { tagline?, bio?, links?, avatar? } (see cards.mjs)
 export const ACCESS_FILE = '/photos/meta/access.json' // { photoId: [name, ...] }
 const HISTORY = '/photos/meta/history'
 const NONE = new Set()
@@ -25,7 +26,7 @@ export function distinctNames(names) {
 // Both parsers return ok:false for a file that exists but is not what we expect. That is remembered, so a damaged file is never
 // overwritten with an empty one later.
 export function parsePeople(text) {
-  const people = new Map() // normalized name -> { name, discord? }
+  const people = new Map() // normalized name -> { name, discord?, card? }
   if (text === null) return { people, ok: true }
   let data
   try { data = JSON.parse(text) } catch { return { people, ok: false } }
@@ -34,7 +35,8 @@ export function parsePeople(text) {
     const name = typeof item?.name === 'string' ? lowerName(item.name) : ''
     if (!name) continue
     const discord = typeof item.discord === 'string' && /^\d{15,25}$/.test(item.discord) ? item.discord : undefined
-    people.set(normName(name), discord ? { name, discord } : { name })
+    const card = cleanCard(item.card)
+    people.set(normName(name), { name, ...(discord ? { discord } : {}), ...(card ? { card } : {}) })
   }
   return { people, ok: true }
 }
@@ -84,6 +86,15 @@ export function createRegistry({ storage, dataDir }) {
     return body
   }
 
+  // writes one person into people.json (the box first), then takes effect here
+  async function put(key, person) {
+    const next = new Map(people).set(key, person)
+    text.people = await save('people', PEOPLE_FILE, [...next.values()].sort(byName))
+    people = next
+    rebuild()
+    return person
+  }
+
   return {
     get rev() { return rev },
     get damaged() { return damaged },
@@ -117,13 +128,32 @@ export function createRegistry({ storage, dataDir }) {
     async upsertPerson({ name, discord }) {
       writable()
       const key = normName(name)
-      const person = { name: people.get(key)?.name ?? lowerName(name), ...(discord ? { discord } : {}) }
-      const next = new Map(people).set(key, person)
-      text.people = await save('people', PEOPLE_FILE, [...next.values()].sort(byName))
-      people = next
-      rebuild()
-      return person
+      const before = people.get(key)
+      return put(key, { name: before?.name ?? lowerName(name), ...(discord ? { discord } : {}), ...(before?.card ? { card: before.card } : {}) }) // the card is not the Discord ID's to change
     },
+
+    // The card of a registry person (cleaned by cleanCard), or undefined. A card save keeps the avatar; setAvatar('') takes it off.
+    cardOf: (name) => people.get(normName(name))?.card,
+    async setCard(name, card) {
+      writable()
+      const key = normName(name)
+      const person = people.get(key)
+      if (!person) throw new HttpError(404, 'not_found')
+      const next = { ...card, ...(person.card?.avatar ? { avatar: person.card.avatar } : {}) }
+      const { card: _, ...rest } = person
+      return put(key, { ...rest, ...(Object.keys(next).length ? { card: next } : {}) })
+    },
+    async setAvatar(name, file) {
+      writable()
+      const key = normName(name)
+      const person = people.get(key)
+      if (!person) throw new HttpError(404, 'not_found')
+      const { avatar: _, ...card } = person.card ?? {}
+      const { card: __, ...rest } = person
+      const next = { ...card, ...(file ? { avatar: file } : {}) }
+      return put(key, { ...rest, ...(Object.keys(next).length ? { card: next } : {}) })
+    },
+    usesAvatar: (file) => [...people.values()].some((person) => person.card?.avatar === file),
 
     // entries: [{ id, names }]. An empty list removes the photo's entry. One write for all of them.
     async setAccessMany(entries) {

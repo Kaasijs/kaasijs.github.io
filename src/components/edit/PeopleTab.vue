@@ -68,7 +68,8 @@ async function add() {
       <li v-for="person in props.people" :key="person.name" class="card person">
         <ProfilePic :name="person.name" />
         <span class="who">
-          <b>{{ person.name }}</b>
+          <RouterLink v-if="person.registered" class="name" :to="`/card/${encodeURIComponent(person.name)}`"><b>{{ person.name }}</b></RouterLink>
+          <b v-else>{{ person.name }}</b>
           <small>{{ person.photos }} {{ person.photos === 1 ? 'photo' : 'photos' }}{{ person.registered ? '' : ', not in the registry yet' }}</small>
         </span>
         <input
@@ -81,6 +82,7 @@ async function add() {
           @keydown.enter.prevent="save(person)"
         />
         <button class="chip" type="button" :disabled="unchanged(person)" @click="save(person)">{{ person.registered ? 'save' : 'add to registry' }}</button>
+        <RouterLink v-if="person.registered" class="chip" :to="`/admin/people/${encodeURIComponent(person.name)}/card`">card</RouterLink>
         <span class="note" aria-live="polite">{{ notes[person.name] }}</span>
       </li>
     </ul>
