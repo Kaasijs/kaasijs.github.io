@@ -1,10 +1,10 @@
 <script setup>
-import { computed, defineAsyncComponent, h } from 'vue'
-import { siSteam } from 'simple-icons'
+import { computed, defineAsyncComponent, h, ref } from 'vue'
+import * as api from '../api.js'
 import { load, photos } from '../photoStore.js'
 import usePhoto from '../usePhoto.js'
 import PhotoSlideshow from '../components/PhotoSlideshow.vue'
-import SocialLinks from '../components/SocialLinks.vue'
+import CardView from '../components/CardView.vue'
 import PhotoDetails from '../components/PhotoDetails.vue'
 import SiteFooter from '../components/SiteFooter.vue'
 
@@ -22,6 +22,10 @@ const recent = computed(() => photos.value.slice(0, 10))
 load({ limit: 10, favorite: true })
 
 const { open, show, close } = usePhoto(recent)
+
+// Everything under the photos is my card (the same one as /card/kaasijs), so it is edited in the card editor like anyone's
+const card = ref(null)
+api.card('kaasijs').then((answer) => { card.value = answer.card }, () => {})
 </script>
 
 <template>
@@ -39,24 +43,7 @@ const { open, show, close } = usePhoto(recent)
     </div>
   </header>
 
-  <main>
-    <section id="socials" v-reveal class="section container">
-      <h2>find me around</h2>
-      <SocialLinks />
-    </section>
-
-    <section id="projects" v-reveal class="section container">
-      <h2>what i'm building</h2>
-      <a class="project card" href="https://store.steampowered.com/app/3691440/Friendly_Firewall/" target="_blank" rel="noopener">
-        <div class="about">
-          <span class="chip on">in development</span>
-          <h3>Devils Resort</h3>
-          <p>A roguelike multiplayer game...</p>
-        </div>
-        <span class="chip on steam"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="siSteam.path" /></svg> View on Steam</span>
-      </a>
-    </section>
-  </main>
+  <CardView v-if="card" id="card" :card="card" embedded />
 
   <PhotoDetails :photo="open" :list="recent" @show="show" @close="close" />
 
@@ -76,12 +63,6 @@ const { open, show, close } = usePhoto(recent)
 .intro p { max-width: 460px; margin: 8px 0 18px; font-size: 1.6rem; text-shadow: var(--text-shadow); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips .chip:nth-child(2) { background: var(--blue-soft); }
-
-.project { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: 32px; background: linear-gradient(120deg, var(--blue-soft), var(--pink-soft)); }
-.about { display: grid; justify-items: start; gap: 8px; }
-.project h3 { font-size: 2.3rem; }
-.project p { margin: 0; color: var(--ink-soft); }
-.steam svg { width: 24px; fill: currentColor; }
 
 @keyframes pop { from { transform: translateY(30px) scale(0.9); } }
 @keyframes appear { from { opacity: 0; } }

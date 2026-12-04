@@ -9,7 +9,7 @@ import { readSynced } from '../storage/synced.mjs'
 
 export const byNewest = (a, b) => b.taken.localeCompare(a.taken) || a.id.localeCompare(b.id) // undated photos last, a stable order
 
-const TEXT = ['title', 'description', 'photographer', 'copyright', 'event', 'city', 'country', 'taken', 'camera', 'lens', 'settings']
+const TEXT = ['description', 'photographer', 'copyright', 'event', 'city', 'country', 'taken', 'camera', 'lens', 'settings']
 function revive(item) { // a record from a file on disk, with anything missing or odd filled in
   if (!item || !isSafe(item.id)) return null
   const rec = { id: item.id, file: String(item.file ?? ''), size: Number(item.size) || 0, stamp: item.stamp ?? null, sha: String(item.sha ?? ''), w: Number(item.w) || 0, h: Number(item.h) || 0 }

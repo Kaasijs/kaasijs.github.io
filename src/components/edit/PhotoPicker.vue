@@ -19,7 +19,7 @@ const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'mo
 
 <template>
   <div class="filters" role="search">
-    <input v-model="filters.q" type="search" placeholder="search title, people, place, keyword…" aria-label="Search photos" />
+    <input v-model="filters.q" type="search" placeholder="search people, place, keyword…" aria-label="Search photos" />
     <select v-model="filters.visibility" aria-label="Visibility">
       <option value="">any visibility</option>
       <option value="public">public</option>
@@ -29,10 +29,8 @@ const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'mo
     <select v-model="filters.sort" aria-label="Sort" :disabled="filters.duplicates">
       <option value="newest">newest first</option>
       <option value="oldest">oldest first</option>
-      <option value="title">title A to Z</option>
-      <option value="title-desc">title Z to A</option>
     </select>
-    <label class="check"><input v-model="filters.incomplete" type="checkbox" /> missing a title, date or people</label>
+    <label class="check"><input v-model="filters.incomplete" type="checkbox" /> missing a date or people</label>
     <label v-if="!member" class="check"><input v-model="filters.duplicates" type="checkbox" /> duplicates</label>
   </div>
 
@@ -54,12 +52,12 @@ const emit = defineEmits(['toggle', 'toggle-multi', 'select-shown', 'clear', 'mo
           type="checkbox"
           :checked="selected.has(photo.id)"
           :disabled="photo.status !== 'ok'"
-          :aria-label="`Select ${photo.title || photo.id}`"
+          :aria-label="`Select ${photo.id}`"
           @click="emit('toggle', photo.id, $event.shiftKey)"
         />
         <span class="box" aria-hidden="true">✓</span>
         <img :src="photo.thumb" alt="" loading="lazy" decoding="async" />
-        <span class="name">{{ photo.title || photo.id }}</span>
+        <span class="name">{{ photo.id }}</span>
         <span class="badges">
           <b v-if="photo.dup?.first" class="vis public">biggest</b>
           <b v-if="photo.favorite" class="vis favorite" title="favorite">★</b>

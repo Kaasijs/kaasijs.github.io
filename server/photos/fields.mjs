@@ -44,7 +44,6 @@ export function recordFromTags(t, base) {
   const isReserved = (word) => RESERVED_TAGS.includes(normName(word))
   return {
     ...base,
-    title: first(t.Title) || first(t.ObjectName),
     description: first(t.Description),
     photographer: first(t.Creator) || first(t.Artist),
     copyright: first(t.Copyright),
@@ -112,10 +111,6 @@ const orNull = (text) => (text ? esc(text) : null)
 export function tagsFor(next, keys) {
   const tags = {}
   const changed = (...names) => names.some((name) => keys.includes(name))
-  if (changed('title')) {
-    tags['XMP-dc:Title'] = orNull(next.title)
-    if (!next.title) tags['IPTC:ObjectName'] = null // reading falls back to it, so clearing a title must clear it too
-  }
   if (changed('description')) tags.Description = orNull(next.description)
   if (changed('photographer')) tags.Creator = next.photographer ? [esc(next.photographer)] : null
   if (changed('copyright')) tags.Copyright = orNull(next.copyright)

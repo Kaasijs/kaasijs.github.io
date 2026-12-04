@@ -4,10 +4,10 @@ import test, { after, before } from 'node:test'
 import { ADMIN, LUNA, get, login, startApp } from './helpers.mjs'
 
 const PHOTOS = [
-  { name: 'a-fav', fields: { title: 'Favorite', favorite: true, taken: '2026-11-30T10:00:00' } },
-  { name: 'b-plain', fields: { title: 'Plain', taken: '2026-11-29T10:00:00' } },
-  { name: 'c-unlisted', fields: { title: 'Unlisted', unlisted: true, people: ['Luna'], taken: '2026-11-28T10:00:00' } },
-  { name: 'd-private-fav', fields: { title: 'Private favorite', private: true, favorite: true, taken: '2026-11-27T10:00:00' } },
+  { name: 'a-fav', fields: { favorite: true, taken: '2026-11-30T10:00:00' } },
+  { name: 'b-plain', fields: { taken: '2026-11-29T10:00:00' } },
+  { name: 'c-unlisted', fields: { unlisted: true, people: ['Luna'], taken: '2026-11-28T10:00:00' } },
+  { name: 'd-private-fav', fields: { private: true, favorite: true, taken: '2026-11-27T10:00:00' } },
 ]
 
 let ctx
@@ -41,7 +41,7 @@ test('one photo by its id: unlisted opens for anyone, and a private one answers 
   const open = await get(ctx, '/api/photos/c-unlisted')
   assert.equal(open.status, 200)
   const { photo } = await open.json()
-  assert.deepEqual([photo.id, photo.title, photo.unlisted], ['c-unlisted', 'Unlisted', true])
+  assert.deepEqual([photo.id, photo.unlisted], ['c-unlisted', true])
   assert.equal((await get(ctx, '/api/photos/a-fav')).status, 200)
 
   const hidden = await get(ctx, '/api/photos/d-private-fav')

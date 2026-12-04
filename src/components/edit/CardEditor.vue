@@ -9,12 +9,13 @@ import CardView from '../CardView.vue'
 const props = defineProps({ card: { type: Object, required: true }, admin: Boolean })
 const emit = defineEmits(['saved'])
 
-const MAX = { tagline: 80, blocks: 12, bio: 3200, links: 12, label: 40, prices: 24, title: 60, price: 20 }
-const BLOCKS = { bio: 'Biography', socials: 'Socials', pricesheet: 'Pricesheet' }
+const MAX = { tagline: 80, blocks: 12, bio: 3200, links: 12, label: 40, prices: 24, title: 60, price: 20, projects: 12, about: 300, tag: 30, button: 30 }
+const BLOCKS = { bio: 'Biography', socials: 'Socials', pricesheet: 'Pricesheet', projects: 'Projects' }
 const WHY = {
   bad_tagline: 'the tagline is too long, or has more than one line',
   bad_bio: 'a biography is too long',
   bad_title: 'a heading has to be one line of 60 characters at most',
+  bad_projects: 'a project needs a title and a full http(s) address; 12 projects at most',
   bad_blocks: 'a card has 12 blocks at most',
   bad_links: 'there are too many links',
   bad_background: 'that background is not one of your uploaded pictures',
@@ -41,7 +42,7 @@ const fromCard = (one) => ({
   title: one.title ?? '',
   text: one.text ?? '',
   links: (one.links ?? []).map((link) => ({ platform: link.platform, label: link.label ?? '', url: link.url })),
-  items: (one.items ?? []).map((item) => ({ title: item.title, price: item.price ?? '', image: item.image ?? '' })),
+  items: (one.items ?? []).map((item) => ({ title: '', price: '', image: '', text: '', tag: '', url: '', label: '', platform: '', ...item })),
 })
 
 const form = reactive({ tagline: '', background: '', blocks: [] })
@@ -55,11 +56,11 @@ watch(() => props.card, (card) => {
 const blocks = computed(() => form.blocks.map((one) => ({
   type: one.type,
   title: one.title,
-  ...(one.type === 'bio' ? { text: one.text } : one.type === 'socials' ? { links: one.links.filter((link) => link.url.trim()) } : { items: one.items.filter((item) => item.title.trim()) }),
+  ...(one.type === 'bio' ? { text: one.text } : one.type === 'socials' ? { links: one.links.filter((link) => link.url.trim()) } : one.type === 'projects' ? { items: one.items.filter((item) => item.title.trim() && item.url.trim()) } : { items: one.items.filter((item) => item.title.trim()) }),
 })))
 const move = (list, i, by) => list.splice(i + by, 0, list.splice(i, 1)[0]) // one step up (-1) or down (1) in the order
 const addLink = (one) => one.links.push({ platform: PLATFORMS[0], label: '', url: '' })
-const addItem = (one) => one.items.push({ title: '', price: '', image: '' })
+const addItem = (one) => one.items.push({ title: '', price: '', image: '', text: '', tag: '', url: '', label: '', platform: '' })
 
 async function run(job, done) {
   busy.value = true
@@ -155,6 +156,27 @@ const removeAvatar = () => run(() => api.admin.removeAvatar(props.card.name), 'a
             <button class="chip add" type="button" :disabled="one.links.length >= MAX.links" @click="addLink(one)">add a link</button>
           </div>
 
+          <div v-else-if="one.type === 'projects'" class="field">
+            <span>Projects <small>{{ one.items.length }}/{{ MAX.projects }}</small></span>
+            <div v-for="(item, n) in one.items" :key="n" class="project">
+              <input v-model="item.title" type="text" :maxlength="MAX.title" placeholder="name, like Devils Resort" :aria-label="`Name of project ${n + 1}`" />
+              <input v-model="item.tag" type="text" :maxlength="MAX.tag" placeholder="chip above it, like in development (optional)" :aria-label="`Chip of project ${n + 1}`" />
+              <input v-model="item.text" type="text" :maxlength="MAX.about" placeholder="what it is (optional)" :aria-label="`Description of project ${n + 1}`" />
+              <input v-model="item.url" type="url" maxlength="300" placeholder="https://… where it lives" :aria-label="`Address of project ${n + 1}`" />
+              <input v-model="item.label" type="text" :maxlength="MAX.button" placeholder="button text, like View on Steam" :aria-label="`Button of project ${n + 1}`" />
+              <select v-model="item.platform" :aria-label="`Icon of project ${n + 1}`">
+                <option value="">no icon</option>
+                <option v-for="platform in PLATFORMS" :key="platform" :value="platform">{{ platform }}</option>
+              </select>
+              <div class="row">
+                <button class="chip" type="button" :disabled="n === 0" :aria-label="`Move project ${n + 1} up`" @click="move(one.items, n, -1)">↑</button>
+                <button class="chip" type="button" :disabled="n === one.items.length - 1" :aria-label="`Move project ${n + 1} down`" @click="move(one.items, n, 1)">↓</button>
+                <button class="chip" type="button" :aria-label="`Remove project ${n + 1}`" @click="one.items.splice(n, 1)">×</button>
+              </div>
+            </div>
+            <button class="chip add" type="button" :disabled="one.items.length >= MAX.projects" @click="addItem(one)">add a project</button>
+          </div>
+
           <div v-else class="field">
             <span>Items <small>{{ one.items.length }}/{{ MAX.prices }}</small></span>
             <div v-for="(item, n) in one.items" :key="n" class="price">
@@ -204,6 +226,7 @@ fieldset { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border
 .price { display: grid; grid-template-columns: 64px minmax(0, 1.4fr) minmax(0, 1fr) auto auto auto; gap: 8px; margin-bottom: 6px; align-items: center; }
 .thumb { width: 64px; height: 64px; padding: 0; overflow: hidden; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.project { display: grid; gap: 8px; padding: 12px; border-radius: calc(var(--radius) - 4px); background: var(--pink-soft); }
 .block { display: grid; gap: 12px; padding-top: 16px; border-top: 2px solid var(--line); }
 .block header { display: flex; align-items: center; gap: 8px; }
 .heading { color: var(--ink); font-size: 1.4rem; }

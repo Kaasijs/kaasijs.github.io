@@ -5,6 +5,7 @@ import { ref } from 'vue'
 import * as api from './api.js'
 
 export const photos = ref([]) // newest first
+export const cards = ref([]) // the names that have a card page, in lowercase
 export const viewer = ref(undefined) // undefined until we know, null when signed out, otherwise { name, admin }
 export const complete = ref(false) // are these all the photos the viewer may see? The home strip's few are not the whole library
 export const status = ref('idle') // idle, loading, ready (an answer came) or offline (the server did not answer and we have no full list)
@@ -26,6 +27,7 @@ export function load({ limit, favorite = false } = {}) {
       if (favorite && !only) answer = await ask(false)
       photos.value = answer.photos
       viewer.value = answer.viewer
+      cards.value = (answer.cards ?? []).map((name) => name.toLowerCase())
       complete.value = !only && answer.photos.length >= answer.total // favorites alone are never the whole library
       problem.value = ''
       status.value = 'ready'

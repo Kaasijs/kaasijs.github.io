@@ -43,6 +43,7 @@ export function publicRoutes({ route, json }, { cfg, store, registry, images, sy
       viewer: viewer ? { name: viewer.name, person: viewer.person, admin: viewer.admin } : null,
       total: shown.length,
       people: peopleFacets(visible), // from the visible photos only, so nobody learns a name from a photo they cannot see
+      cards: registry.list().map((person) => person.name), // who has a card to open (cards are public)
       photos: shown.slice(0, limit).map((photo) => viewerRecord(photo, cfg.baseUrl)),
     }, headers)
   })

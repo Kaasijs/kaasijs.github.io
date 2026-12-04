@@ -11,8 +11,8 @@ export const AVATAR_FILE = /^[0-9a-f]{16}\.glb$/
 export const IMAGE_FILE = /^[0-9a-f]{16}\.webp$/ // the background and the pricesheet pictures
 export const MAX_IMAGE = 5 * 1024 * 1024 // bytes
 export const BACKGROUND_SIZE = 754 // pixels, width and height
-export const SECTIONS = ['bio', 'socials', 'pricesheet'] // the kinds of block a card can have
-const MAX = { tagline: 80, blocks: 12, bio: 3200, links: 12, label: 40, url: 300, prices: 24, title: 60, price: 20 }
+export const SECTIONS = ['bio', 'socials', 'pricesheet', 'projects'] // the kinds of block a card can have
+const MAX = { tagline: 80, blocks: 12, bio: 3200, links: 12, label: 40, url: 300, prices: 24, title: 60, price: 20, projects: 12, about: 300, tag: 30, button: 30 }
 
 function link(raw, strict) {
   const bad = () => { if (strict) throw new HttpError(400, 'bad_link'); return null }
@@ -41,6 +41,19 @@ const oneLine = (value, max) => {
   return clean === null || clean.length > max || clean.includes('\n') ? null : clean
 }
 
+// A project: what someone is building, with a link to it. { title, text?, tag?, url, label?, platform? }
+// tag is the little chip above the title ("in development"); platform picks the icon on the button.
+function projectItem(raw, strict) {
+  const bad = () => { if (strict) throw new HttpError(400, 'bad_projects'); return null }
+  if (!raw || typeof raw !== 'object') return bad()
+  const [title, text, tag, label] = [oneLine(raw.title, MAX.title), oneLine(raw.text ?? '', MAX.about), oneLine(raw.tag ?? '', MAX.tag), oneLine(raw.label ?? '', MAX.button)]
+  let url
+  try { url = new URL(String(raw.url ?? '').trim()) } catch { return bad() }
+  const platform = raw.platform === undefined || raw.platform === null || raw.platform === '' ? '' : raw.platform
+  if (!title || text === null || tag === null || label === null || !['http:', 'https:'].includes(url.protocol) || url.href.length > MAX.url || (platform && !PLATFORMS.includes(platform))) return bad()
+  return { title, ...(text ? { text } : {}), ...(tag ? { tag } : {}), url: url.href, ...(label ? { label } : {}), ...(platform ? { platform } : {}) }
+}
+
 // A list of at most `max` items, each cleaned by `item` (lenient: the bad ones are dropped)
 function list(raw, max, item, code, strict) {
   const items = raw === undefined || raw === null ? [] : raw
@@ -64,6 +77,7 @@ function block(raw, strict) {
     return text === null || text.length > MAX.bio ? bad('bad_bio') : { ...head, text }
   }
   if (raw.type === 'socials') return { ...head, links: list(raw.links, MAX.links, link, 'bad_links', strict) }
+  if (raw.type === 'projects') return { ...head, items: list(raw.items, MAX.projects, projectItem, 'bad_projects', strict) }
   return { ...head, items: list(raw.items, MAX.prices, priceItem, 'bad_prices', strict) }
 }
 

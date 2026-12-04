@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watchPostEffect } from 'vue'
 import { downloadUrl } from '../api.js'
+import { cards } from '../photoStore.js'
+import ProfilePic from './ProfilePic.vue'
 
 const props = defineProps({ photo: { type: Object, default: null }, list: { type: Array, default: () => [] } }) // list: the photos to flip through
 const emit = defineEmits(['close', 'show'])
@@ -30,10 +32,11 @@ onMounted(() => { follow(); addEventListener('resize', follow) })
 onBeforeUnmount(() => removeEventListener('resize', follow))
 const stacked = computed(() => portrait.value || ratio.value > 1.8)
 
+const hasCard = (name) => cards.value.includes(name.toLowerCase())
+
 const rows = computed(() => {
   const p = props.photo
   return [
-    ['People', p.people.join(', ')],
     ['Location', p.location],
     ['Event', p.event],
     ['Date', p.date],
@@ -47,10 +50,10 @@ const rows = computed(() => {
 </script>
 
 <template>
-  <dialog ref="dialog" :aria-label="photo?.title" @close="emit('close')" @click.self="dialog.close()" @keydown="onKey">
+  <dialog ref="dialog" aria-label="Photo" @close="emit('close')" @click.self="dialog.close()" @keydown="onKey">
     <figure v-if="photo" class="sheet" :class="{ stacked }" :style="{ '--ratio': ratio }">
       <div class="stage">
-        <img :src="photo.large" :srcset="`${photo.medium} 1200w, ${photo.large} 2400w`" sizes="(max-width: 900px) 100vw, 70vw" :alt="photo.description || photo.title" />
+        <img :src="photo.large" :srcset="`${photo.medium} 1200w, ${photo.large} 2400w`" sizes="(max-width: 900px) 100vw, 70vw" :alt="photo.description || ''" />
         <template v-if="list.length > 1">
           <button class="chip flip prev" type="button" aria-label="Previous photo" @click="step(-1)">‹</button>
           <button class="chip flip next" type="button" aria-label="Next photo" @click="step(1)">›</button>
@@ -59,13 +62,20 @@ const rows = computed(() => {
       <figcaption>
         <div class="info">
           <a class="chip download" :href="downloadUrl(photo.id)" download>download</a>
-          <h2>
-            {{ photo.title }}
+          <p v-if="photo.favorite || photo.private || photo.unlisted" class="marks">
             <span v-if="photo.favorite" class="vis favorite">★ favorite</span>
             <span v-if="photo.private" class="vis private">private</span>
             <span v-else-if="photo.unlisted" class="vis unlisted">unlisted</span>
-          </h2>
+          </p>
           <p v-if="photo.description" class="about">{{ photo.description }}</p>
+          <ul v-if="photo.people.length" class="people" aria-label="People in this photo">
+            <li v-for="name in photo.people" :key="name">
+              <component :is="hasCard(name) ? 'RouterLink' : 'span'" class="person" :class="{ link: hasCard(name) }" v-bind="hasCard(name) ? { to: `/card/${encodeURIComponent(name.toLowerCase())}` } : {}">
+                <ProfilePic :name="name" class="face" />
+                {{ name }}
+              </component>
+            </li>
+          </ul>
           <dl>
             <template v-for="[label, value] in rows" :key="label">
               <dt>{{ label }}</dt>
@@ -112,8 +122,12 @@ figcaption { position: relative; flex: none; width: var(--panel); }
 .stacked .info { position: static; max-height: var(--info); padding: 14px 20px 18px; }
 
 .download { box-shadow: var(--shadow); background: var(--surface); color: var(--ink); margin-bottom: 12px; }
-h2 { margin-bottom: 16px; font-size: 2rem; }
-h2 .vis { margin-left: 6px; vertical-align: middle; }
+.marks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+.people { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.person { display: inline-flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-radius: var(--radius-pill); background: var(--pink-soft); }
+.person.link { cursor: pointer; transition: transform 0.3s var(--ease); }
+.person.link:hover { transform: translateY(-2px); }
+.face { --size: 32px; font-size: 1.3rem; }
 .about { margin: -4px 0 16px; white-space: pre-line; } /* a description may run over several lines */
 dl { margin: 0; }
 dt { color: var(--ink-soft); font-size: 1rem; }

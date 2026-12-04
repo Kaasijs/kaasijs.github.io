@@ -34,14 +34,14 @@ async function setup({ writeToBox = false, root, data } = {}) {
 
 test('sync: a first run reads every photo, makes its WebPs and leaves nothing behind', async () => {
   const s = await setup()
-  await addPhoto(s.root, metadata, 'a', { title: 'Rainy day', people: ['Luna'], private: true, taken: '2026-11-30T14:20:00' })
-  await addPhoto(s.root, metadata, 'b', { title: 'Second' }, { width: 40, height: 60 })
+  await addPhoto(s.root, metadata, 'a', { event: 'Rainy day', people: ['Luna'], private: true, taken: '2026-11-30T14:20:00' })
+  await addPhoto(s.root, metadata, 'b', { event: 'x' }, { width: 40, height: 60 })
   await s.sync.run()
   assert.equal(s.sync.status.state, 'idle')
   assert.equal(s.sync.status.done, 2)
   assert.equal(s.store.size, 2)
   const a = s.store.get('a')
-  assert.deepEqual([a.title, a.people, a.private, a.taken, a.status, a.file], ['Rainy day', ['luna'], true, '2026-11-30T14:20:00', 'ok', 'a.jpg'])
+  assert.deepEqual([a.event, a.people, a.private, a.taken, a.status, a.file], ['Rainy day', ['luna'], true, '2026-11-30T14:20:00', 'ok', 'a.jpg'])
   assert.deepEqual([a.w, a.h], [60, 40])
   assert.match(a.sha, /^[0-9a-f]{64}$/)
   assert.deepEqual([s.store.get('b').w, s.store.get('b').h], [40, 60])
@@ -53,7 +53,7 @@ test('sync: a first run reads every photo, makes its WebPs and leaves nothing be
 
 test('sync: nothing is written to the box while writes are off', async () => {
   const s = await setup()
-  await addPhoto(s.root, metadata, 'a', { title: 'x' })
+  await addPhoto(s.root, metadata, 'a', { event: 'x' })
   const before = JSON.stringify((await readdir(s.root, { recursive: true })).sort())
   await s.sync.run()
   assert.equal(JSON.stringify((await readdir(s.root, { recursive: true })).sort()), before)
@@ -62,7 +62,7 @@ test('sync: nothing is written to the box while writes are off', async () => {
 
 test('sync: a second run only looks at the listing', async () => {
   const s = await setup()
-  await addPhoto(s.root, metadata, 'a', { title: 'x' })
+  await addPhoto(s.root, metadata, 'a', { event: 'x' })
   await s.sync.run()
   s.storage.calls.length = 0
   await s.sync.run()
@@ -81,20 +81,20 @@ test('sync: two runs at the same time share one', async () => {
 
 test('sync: a changed file is read again, but its WebPs are not made again', async () => {
   const s = await setup()
-  const file = await addPhoto(s.root, metadata, 'a', { title: 'before' })
+  const file = await addPhoto(s.root, metadata, 'a', { event: 'x' })
   await s.sync.run()
   const web = path.join(s.data, 'web', webName('a', 480))
   const madeAt = (await stat(web)).mtimeMs
   await new Promise((resolve) => setTimeout(resolve, 20))
-  await metadata.write(file, { 'XMP-dc:Title': 'after, and a longer one' })
+  await metadata.write(file, { 'XMP-iptcExt:Event': 'after, and a longer one' })
   await s.sync.run()
-  assert.equal(s.store.get('a').title, 'after, and a longer one')
+  assert.equal(s.store.get('a').event, 'after, and a longer one')
   assert.equal((await stat(web)).mtimeMs, madeAt, 'pixels are immutable per id')
 })
 
 test('sync: our own upload (stamp unknown) is accepted without reading the photo again', async () => {
   const s = await setup()
-  await addPhoto(s.root, metadata, 'a', { title: 'x' })
+  await addPhoto(s.root, metadata, 'a', { event: 'x' })
   await s.sync.run()
   s.store.upsert({ ...s.store.get('a'), stamp: null })
   s.storage.calls.length = 0
@@ -105,8 +105,8 @@ test('sync: our own upload (stamp unknown) is accepted without reading the photo
 
 test('sync: a file that vanishes is marked missing, never forgotten, and comes back when it returns', async () => {
   const s = await setup()
-  const file = await addPhoto(s.root, metadata, 'a', { title: 'x' })
-  await addPhoto(s.root, metadata, 'b', { title: 'y' })
+  const file = await addPhoto(s.root, metadata, 'a', { event: 'x' })
+  await addPhoto(s.root, metadata, 'b', { event: 'x' })
   await s.sync.run()
   const keep = await readFile(file)
   await writeFile(file, keep.subarray(0, 0)) // placeholder so the next line can be a real removal on every platform
@@ -114,7 +114,7 @@ test('sync: a file that vanishes is marked missing, never forgotten, and comes b
   await rm(file)
   await s.sync.run()
   assert.equal(s.store.get('a').status, 'missing')
-  assert.equal(s.store.get('a').title, 'x', 'what we knew is kept')
+  assert.equal(s.store.get('a').event, 'x', 'what we knew is kept')
   assert.equal(s.store.get('b').status, 'ok')
   await writeFile(file, keep)
   await s.sync.run()
@@ -135,7 +135,7 @@ test('sync: odd names are skipped and reported, and other file types are ignored
 
 test('sync: a file that cannot be read is hidden (not guessed public) and does not stop the others', async () => {
   const s = await setup()
-  await addPhoto(s.root, metadata, 'fine', { title: 'ok' })
+  await addPhoto(s.root, metadata, 'fine', { event: 'x' })
   await writeFile(path.join(s.root, 'website', 'photos', 'original', 'broken.jpg'), 'this is not a jpeg')
   await s.sync.run()
   assert.equal(s.store.get('fine').status, 'ok')
@@ -146,7 +146,7 @@ test('sync: a file that cannot be read is hidden (not guessed public) and does n
 
 test('sync: when the box cannot be reached the index we have is kept', async () => {
   const s = await setup()
-  await addPhoto(s.root, metadata, 'a', { title: 'x' })
+  await addPhoto(s.root, metadata, 'a', { event: 'x' })
   await s.sync.run()
   s.storage.fail('stat', new StorageError('storage_unreachable'))
   await s.sync.run()
@@ -169,7 +169,7 @@ test('sync: when the box says why it cannot be used, the reason reaches the log 
 
 test('sync: WebPs already on the box are not made again; with writes on, missing ones are uploaded, and so is the index', async () => {
   const first = await setup({ writeToBox: true })
-  await addPhoto(first.root, metadata, 'a', { title: 'x' })
+  await addPhoto(first.root, metadata, 'a', { event: 'x' })
   await first.sync.run()
   for (const w of SIZES) assert.equal(await exists(path.join(first.root, 'website', 'photos', 'web', webName('a', w))), true, `uploaded ${w}`)
   const index = JSON.parse(await readFile(path.join(first.root, 'website', 'photos', 'index.json'), 'utf8'))
@@ -184,7 +184,7 @@ test('sync: WebPs already on the box are not made again; with writes on, missing
 
 test('sync: a restart picks the index up again instead of reading everything', async () => {
   const first = await setup()
-  await addPhoto(first.root, metadata, 'a', { title: 'x', people: ['Luna'] })
+  await addPhoto(first.root, metadata, 'a', { people: ['Luna'] })
   await first.sync.run()
   const again = await setup({ root: first.root, data: first.data })
   await again.store.load()
@@ -196,7 +196,7 @@ test('sync: a restart picks the index up again instead of reading everything', a
 
 test('sync: touching a file without changing it does not make it a new photo', async () => {
   const s = await setup()
-  const file = await addPhoto(s.root, metadata, 'a', { title: 'x' })
+  const file = await addPhoto(s.root, metadata, 'a', { event: 'x' })
   await s.sync.run()
   const before = s.store.get('a').sha
   await mkdir(path.dirname(file), { recursive: true })

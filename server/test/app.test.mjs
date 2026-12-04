@@ -8,11 +8,11 @@ import { StorageError } from '../errors.mjs'
 import { ADMIN, LUNA, MOCHI, STRANGER, cookiesOf, counted, get, login, startApp, writeJson, writePeople } from './helpers.mjs'
 
 const PHOTOS = [
-  { name: 'a-public', fields: { title: 'Public one', people: ['Luna'], tags: ['EF30'], city: 'Hamburg', country: 'Germany', taken: '2026-11-30T10:00:00' } },
-  { name: 'b-private-luna', fields: { title: 'Private Luna', people: ['Luna'], private: true, taken: '2026-11-29T10:00:00' } },
-  { name: 'c-private-mochi', fields: { title: 'Private Mochi', people: ['Mochi'], private: true, taken: '2026-11-28T10:00:00' } },
-  { name: 'd-private-granted', fields: { title: 'Private granted', people: ['Rooni'], private: true, taken: '2026-11-27T10:00:00' } },
-  { name: 'e-private-nobody', fields: { title: 'Private nobody', private: true, taken: '2026-11-26T10:00:00' } },
+  { name: 'a-public', fields: { people: ['Luna'], tags: ['EF30'], city: 'Hamburg', country: 'Germany', taken: '2026-11-30T10:00:00' } },
+  { name: 'b-private-luna', fields: { people: ['Luna'], private: true, taken: '2026-11-29T10:00:00' } },
+  { name: 'c-private-mochi', fields: { people: ['Mochi'], private: true, taken: '2026-11-28T10:00:00' } },
+  { name: 'd-private-granted', fields: { people: ['Rooni'], private: true, taken: '2026-11-27T10:00:00' } },
+  { name: 'e-private-nobody', fields: { private: true, taken: '2026-11-26T10:00:00' } },
 ]
 const PEOPLE = [{ name: 'Luna', discord: LUNA.id }, { name: 'Mochi', discord: MOCHI.id }, { name: 'Rooni' }]
 const ACCESS = { 'd-private-granted': ['Mochi'] }
@@ -47,7 +47,7 @@ test('anonymous visitors get the public photos and learn nothing about the priva
   assert.equal(body.total, 1)
   assert.equal(body.viewer, null)
   assert.deepEqual(body.people, [{ name: 'luna', count: 1 }], 'Mochi and Rooni only appear in private photos, so they are not listed')
-  assert.doesNotMatch(text, /private|Mochi|Rooni|e-private|"private"/i)
+  assert.doesNotMatch(JSON.stringify({ ...body, cards: undefined }), /private|Mochi|Rooni|e-private|"private"/i) // the card names are public on purpose
   assert.equal(body.photos[0].private, undefined)
 })
 
@@ -110,7 +110,7 @@ test('the ETag is per viewer, so one person\'s cached list is never reused for a
 
 test('viewer records carry only what the site shows', async () => {
   const [photo] = (await list()).photos
-  assert.deepEqual(Object.keys(photo).sort(), ['camera', 'copyright', 'date', 'description', 'event', 'h', 'id', 'large', 'lens', 'location', 'medium', 'month', 'people', 'photographer', 'settings', 'tags', 'taken', 'thumb', 'title', 'w'])
+  assert.deepEqual(Object.keys(photo).sort(), ['camera', 'copyright', 'date', 'description', 'event', 'h', 'id', 'large', 'lens', 'location', 'medium', 'month', 'people', 'photographer', 'settings', 'tags', 'taken', 'thumb', 'w'])
   assert.equal(photo.location, 'Hamburg, Germany')
   assert.equal(photo.date, '2026-11-30')
   assert.equal(photo.month, '2026-11')

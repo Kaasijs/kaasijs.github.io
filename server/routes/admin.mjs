@@ -34,7 +34,7 @@ export function adminRoutes({ route, json, readJson, guardMutation, guardMember,
     return entry
   }
 
-  // GET /api/admin/photos?limit=60&cursor=...&q=...&person=...&visibility=public|unlisted|private&incomplete=1&sort=newest|oldest|title|title-desc
+  // GET /api/admin/photos?limit=60&cursor=...&q=...&person=...&visibility=public|unlisted|private&incomplete=1&sort=newest|oldest
   //   -> { items, next, total }
   // ?duplicates=1 lists only the photos that have a copy (same file, or alike), group by group with the biggest file first, each with
   //   dup: { group, kind: 'same' | 'similar', size, first }, all at once: { items, next: null, total, pending } where pending is how many

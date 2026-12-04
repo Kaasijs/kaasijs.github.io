@@ -6,20 +6,19 @@ import test, { after, before } from 'node:test'
 import { ADMIN, LUNA, STRANGER, get, login, startApp } from './helpers.mjs'
 
 const PHOTOS = [
-  { name: 'ten', fields: { title: 'Photo 10', taken: '2026-01-03T10:00:00' } },
-  { name: 'two', fields: { title: 'Photo 2', taken: '2026-01-02T10:00:00' } },
-  { name: 'apple', fields: { title: 'apple' } }, // no date
-  { name: 'zed', fields: { title: 'Zed', taken: '2026-01-04T10:00:00' } },
-  { name: 'x-notitle', fields: { taken: '2026-01-01T10:00:00' } },
-  { name: 'pub', fields: { title: 'Public', people: ['Luna'], taken: '2025-12-01T10:00:00' } },
-  { name: 'priv', fields: { title: 'Private', people: ['Luna'], private: true, taken: '2025-11-01T10:00:00' } },
-  { name: 'unl', fields: { title: 'Unlisted', unlisted: true, taken: '2025-10-01T10:00:00' } },
+  { name: 'ten', fields: { taken: '2026-01-03T10:00:00' } },
+  { name: 'two', fields: { taken: '2026-01-02T10:00:00' } },
+  { name: 'apple', fields: {} }, // no date
+  { name: 'zed', fields: { taken: '2026-01-04T10:00:00' } },
+  { name: 'x-dated', fields: { taken: '2026-01-01T10:00:00' } },
+  { name: 'pub', fields: { people: ['Luna'], taken: '2025-12-01T10:00:00' } },
+  { name: 'priv', fields: { people: ['Luna'], private: true, taken: '2025-11-01T10:00:00' } },
+  { name: 'unl', fields: { unlisted: true, taken: '2025-10-01T10:00:00' } },
 ]
 const PEOPLE = [{ name: 'Luna', discord: LUNA.id }]
 const ORDERS = {
-  newest: ['zed', 'ten', 'two', 'x-notitle', 'pub', 'priv', 'unl', 'apple'],
-  oldest: ['unl', 'priv', 'pub', 'x-notitle', 'two', 'ten', 'zed', 'apple'],
-  title: ['apple', 'two', 'ten', 'priv', 'pub', 'unl', 'x-notitle', 'zed'], // by title, or by id when there is none; "Photo 2" before "Photo 10"
+  newest: ['zed', 'ten', 'two', 'x-dated', 'pub', 'priv', 'unl', 'apple'],
+  oldest: ['unl', 'priv', 'pub', 'x-dated', 'two', 'ten', 'zed', 'apple'],
 }
 
 let ctx
@@ -51,11 +50,9 @@ async function listAll(sort, limit = 3) {
 test('sort: the editor list comes newest first by default, and in the order asked for, whatever the page size', async () => {
   assert.deepEqual(await listAll('newest'), ORDERS.newest)
   assert.deepEqual(await listAll('oldest'), ORDERS.oldest, 'undated photos are last in both date orders')
-  assert.deepEqual(await listAll('title'), ORDERS.title)
-  assert.deepEqual(await listAll('title-desc'), [...ORDERS.title].reverse())
   assert.deepEqual(await listAll('nonsense'), ORDERS.newest, 'an unknown order is the default one')
-  for (const sort of ['newest', 'oldest', 'title', 'title-desc']) assert.deepEqual(await listAll(sort, 1), await listAll(sort, 100), `${sort}: paging one at a time gives the same list`)
-  const first = await (await get(ctx, '/api/admin/photos?sort=title', { cookie: admin })).json()
+  for (const sort of ['newest', 'oldest']) assert.deepEqual(await listAll(sort, 1), await listAll(sort, 100), `${sort}: paging one at a time gives the same list`)
+  const first = await (await get(ctx, '/api/admin/photos?sort=oldest', { cookie: admin })).json()
   assert.equal(first.total, PHOTOS.length)
   assert.equal((await get(ctx, '/api/admin/photos?cursor=%25%25', { cookie: admin })).status, 400, 'a damaged cursor is refused')
 })
@@ -95,7 +92,7 @@ test('download: temp copies are removed, and only a few come out of the box at o
   assert.deepEqual(await readdir(path.join(ctx.data, 'tmp')).catch(() => []), [], 'nothing is left behind')
 
   const slow = await startApp({
-    photos: [{ name: 'a', fields: { title: 'A' } }],
+    photos: [{ name: 'a', fields: {} }],
     wrapStorage: (storage) => ({ ...storage, get: async (...args) => { await new Promise((resolve) => setTimeout(resolve, 400)); return storage.get(...args) } }),
   })
   try {

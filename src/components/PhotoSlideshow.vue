@@ -74,7 +74,7 @@ onBeforeUnmount(() => stop?.())
         :key="i"
         class="tile"
         type="button"
-        :aria-label="photo.title"
+        :aria-label="photo.description || 'photo'"
         :aria-hidden="i >= set.length || null"
         :tabindex="i >= set.length ? -1 : 0"
         @click="onClick($event, photo)"

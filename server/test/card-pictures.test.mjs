@@ -82,3 +82,20 @@ test('a bad block is refused', async () => {
     assert.equal((await save('mochi', bad, admin)).status, 400, JSON.stringify(bad).slice(0, 60))
   }
 })
+
+test('a projects block holds a title, a link and optionally a chip, text, button text and an icon', async () => {
+  const project = { title: ' Devils Resort ', text: 'A roguelike', tag: 'in development', url: 'https://store.steampowered.com/app/1', label: 'View on Steam', platform: 'steam' }
+  assert.equal((await save('mochi', { blocks: [{ type: 'projects', title: 'building', items: [project, { title: 'Bare', url: 'https://example.com/' }] }] }, admin)).status, 200)
+  const [block] = (await publicCard('mochi')).blocks
+  assert.deepEqual(block.items, [{ ...project, title: 'Devils Resort' }, { title: 'Bare', url: 'https://example.com/' }])
+
+  for (const bad of [{ title: '', url: 'https://example.com/' }, { title: 'x' }, { title: 'x', url: 'javascript:alert(1)' }, { title: 'x', url: 'https://example.com/', platform: 'myspace' }, { title: 'x', url: 'https://example.com/', tag: 'y'.repeat(31) }]) {
+    assert.equal((await save('mochi', { blocks: [{ type: 'projects', items: [bad] }] }, admin)).status, 400, JSON.stringify(bad))
+  }
+  assert.equal((await save('mochi', { blocks: [{ type: 'projects', items: Array(13).fill({ title: 'x', url: 'https://example.com/' }) }] }, admin)).status, 400)
+})
+
+test('the photo list says who has a card, so the photo popup can link to it', async () => {
+  const body = await (await fetch(`${ctx.url}/api/photos`)).json()
+  assert.deepEqual([...body.cards].sort(), ['luna', 'mochi'])
+})

@@ -4,7 +4,6 @@
 //   source  'people': the editor offers the known people while you type
 //   lower   names: they are always lowercase (typed, stored and shown that way)
 export const FIELDS = [
-  { key: 'title', label: 'Title', type: 'text', max: 200 },
   { key: 'description', label: 'Description', type: 'text', max: 1000, multiline: true },
   { key: 'photographer', label: 'Photographer', type: 'text', max: 100 },
   { key: 'taken', label: 'Date taken', type: 'date' },

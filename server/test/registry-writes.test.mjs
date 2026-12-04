@@ -9,7 +9,7 @@ let ctx
 let admin
 before(async () => {
   ctx = await startApp({
-    photos: [{ name: 'p1', fields: { title: 'Nova day', people: ['Nova'] } }],
+    photos: [{ name: 'p1', fields: { people: ['Nova'] } }],
     people: [{ name: 'Luna', discord: LUNA.id }],
     writeToBox: true,
   })

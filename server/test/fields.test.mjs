@@ -16,7 +16,7 @@ after(async () => {
 })
 
 const BASE = { id: 'x', file: 'x.jpg', size: 1, stamp: null, sha: '', w: 0, h: 0 }
-const BLANK = { title: '', description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false, unlisted: false, favorite: false }
+const BLANK = { description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false, unlisted: false, favorite: false }
 let counter = 0
 async function fresh() {
   const file = path.join(dir, `p${++counter}.jpg`)
@@ -28,10 +28,10 @@ const write = (file, next, keys = Object.keys(next)) => metadata.write(file, tag
 
 test('fields: the shared list and the exiftool side cover the same fields', () => {
   const keys = FIELDS.map((f) => f.key).sort()
-  assert.deepEqual(keys, ['access', 'city', 'copyright', 'country', 'description', 'event', 'favorite', 'people', 'photographer', 'tags', 'taken', 'title', 'visibility'])
+  assert.deepEqual(keys, ['access', 'city', 'copyright', 'country', 'description', 'event', 'favorite', 'people', 'photographer', 'tags', 'taken', 'visibility'])
   // access lives in access.json, every other field must produce at least one exiftool tag
   for (const key of keys.filter((k) => k !== 'access')) {
-    const next = { ...BLANK, title: 'x', description: 'x', photographer: 'x', copyright: 'x', event: 'x', city: 'x', country: 'x', taken: '2026-01-01T00:00:00', people: ['x'], tags: ['x'], private: true, favorite: true }
+    const next = { ...BLANK, description: 'x', photographer: 'x', copyright: 'x', event: 'x', city: 'x', country: 'x', taken: '2026-01-01T00:00:00', people: ['x'], tags: ['x'], private: true, favorite: true }
     assert.ok(Object.keys(tagsFor(next, [key])).length > 0, key)
   }
 })
@@ -39,7 +39,7 @@ test('fields: the shared list and the exiftool side cover the same fields', () =
 test('fields: every field survives a write and a read', async () => {
   const file = await fresh()
   const next = {
-    title: 'Rainy day', description: 'Line one\nLine two', photographer: 'Mochi', copyright: '© Kaasijs 2026', event: 'EF30',
+    description: 'Line one\nLine two', photographer: 'Mochi', copyright: '© Kaasijs 2026', event: 'EF30',
     city: 'Hamburg', country: 'Germany', taken: '2026-11-30T14:20:05', people: ['luna', 'mochi'], tags: ['EF30', 'rain'], private: true,
   }
   await write(file, next)
@@ -49,19 +49,17 @@ test('fields: every field survives a write and a read', async () => {
 
 test('fields: text is stored exactly as typed, entities and look-alike syntax included', async () => {
   const file = await fresh()
-  for (const title of ['Tom &amp; Jerry & co &lt;b&gt; &#38;', '-overwrite_original', '@/etc/passwd', '<=/etc/passwd', '${Model} $Make', 'ünï — “quoted”']) {
-    await write(file, { title }, ['title'])
-    assert.equal((await read(file)).title, title)
+  for (const event of ['Tom &amp; Jerry & co &lt;b&gt; &#38;', '-overwrite_original', '@/etc/passwd', '<=/etc/passwd', '${Model} $Make', 'ünï — “quoted”']) {
+    await write(file, { event }, ['event'])
+    assert.equal((await read(file)).event, event)
   }
 })
 
 test('fields: clearing a field removes it, a list is replaced rather than added to', async () => {
   const file = await fresh()
-  await metadata.write(file, { 'IPTC:ObjectName': 'an old object name' })
-  await write(file, { title: 'Title', people: ['A', 'B'], tags: ['one', 'two'], city: 'Paris' })
-  await write(file, { title: '', people: ['c'], tags: [], city: '' }, ['title', 'people', 'tags', 'city'])
+  await write(file, { city: 'Rome', people: ['A', 'B'], tags: ['one', 'two'], city: 'Paris' })
+  await write(file, { people: ['c'], tags: [], city: '' }, ['people', 'tags', 'city'])
   const rec = await read(file)
-  assert.equal(rec.title, '', 'the IPTC object name the title falls back to is cleared too')
   assert.deepEqual(rec.people, ['c'])
   assert.deepEqual(rec.tags, [])
   assert.equal(rec.city, '')
@@ -156,5 +154,15 @@ test('fields: only the fields that changed produce tags', () => {
   assert.deepEqual(Object.keys(tagsFor({ ...BLANK, private: true, tags: ['a'] }, ['visibility'])), ['Keywords'])
   assert.deepEqual(tagsFor({ ...BLANK, private: true, tags: ['a'] }, ['tags']).Keywords, ['a', 'private'], 'the keyword list is always written whole')
   assert.deepEqual(tagsFor(BLANK, []), {})
-  assert.equal(tagsFor({ ...BLANK, title: '' }, ['title'])['IPTC:ObjectName'], null)
 })
+
+test('fields: a title typed into a photo file by other software is not part of the record, and is never written or cleared', async () => {
+  const file = await fresh()
+  await metadata.write(file, { 'XMP-dc:Title': 'a leftover title', 'IPTC:ObjectName': 'an object name' })
+  const rec = await read(file)
+  assert.equal('title' in rec, false)
+  await write(file, { ...rec, city: 'Paris' }, ['city'])
+  const tags = await metadata.read(file)
+  assert.equal(tags.Title, 'a leftover title', 'what was already inside stays as it is')
+}
+)

@@ -35,7 +35,6 @@ const monthName = (key, long) => {
         <div class="grid">
           <button v-for="p in month.items" :key="p.id" type="button" class="card photo" @click="emit('open', p)">
             <img :src="p.thumb" :srcset="`${p.thumb} 480w, ${p.medium} 1200w`" sizes="(max-width: 700px) 50vw, 320px" alt="" loading="lazy" decoding="async" />
-            <span>{{ p.title }}</span>
             <span v-if="p.private || p.favorite" class="marks">
               <b v-if="p.favorite" class="vis favorite" title="favorite">★</b>
               <b v-if="p.private" class="vis private">private</b>

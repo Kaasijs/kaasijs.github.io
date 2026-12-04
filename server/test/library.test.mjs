@@ -179,7 +179,7 @@ test('upload: a name that is taken gets a number, the same file twice is refused
   const other = await picture(6, 300, 200)
   const second = await (await call('POST', '/api/admin/upload?name=My-photo-1.jpg', { cookie: admin, body: other, type: 'image/jpeg' })).json()
   assert.equal(second.photo.id, 'My-photo-1-2', 'never over an existing photo')
-  assert.equal(ctx.app.store.get('My-photo-1').title, '', 'the first one is untouched')
+  assert.equal(ctx.app.store.get('My-photo-1').description, '', 'the first one is untouched')
 
   const again = await call('POST', '/api/admin/upload?name=again.jpg', { cookie: admin, body: other, type: 'image/jpeg' })
   assert.equal(again.status, 409)

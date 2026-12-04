@@ -18,24 +18,21 @@ const text = ref(query.value) // what is typed in the search box
 watch(query, (q) => { text.value = q })
 const search = () => router.push({ query: { q: text.value.trim() || undefined, sort: route.query.sort } })
 
-// The order: newest first (as the server sends them), oldest first, or by title. It lives in the URL too (?sort=oldest).
-const SORTS = { newest: 'newest first', oldest: 'oldest first', title: 'title A to Z', 'title-desc': 'title Z to A' }
+// The order: newest first (as the server sends them) or oldest first. It lives in the URL too (?sort=oldest).
+const SORTS = { newest: 'newest first', oldest: 'oldest first' }
 const sort = computed(() => (route.query.sort in SORTS ? route.query.sort : 'newest'))
 const setSort = (e) => router.push({ query: { q: query.value || undefined, sort: e.target.value === 'newest' ? undefined : e.target.value } })
-const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }) // "photo 2" before "photo 10"
 const byDate = (a, b) => (a.taken === '') - (b.taken === '') || a.taken.localeCompare(b.taken) || a.id.localeCompare(b.id) // undated last
 const ORDERS = {
   newest: null,
   oldest: byDate,
-  title: (a, b) => collator.compare(a.title, b.title) || a.id.localeCompare(b.id),
-  'title-desc': (a, b) => collator.compare(b.title, a.title) || a.id.localeCompare(b.id),
 }
 
 // every word of the search must match one of the photo's fields
 const shown = computed(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean)
   const found = photos.value.filter((p) => {
-    const haystack = [p.title, p.description, p.location, p.event, p.camera, p.photographer, p.month, ...p.people, ...p.tags].join(' ').toLowerCase()
+    const haystack = [p.description, p.location, p.event, p.camera, p.photographer, p.month, ...p.people, ...p.tags].join(' ').toLowerCase()
     return words.every((w) => haystack.includes(w))
   })
   return ORDERS[sort.value] ? found.sort(ORDERS[sort.value]) : found
@@ -54,7 +51,7 @@ const { open, show, close } = usePhoto(photos)
       </select>
     </form>
 
-    <PhotoGrid v-if="complete" :photos="shown" :flat="sort === 'title' || sort === 'title-desc'" @open="show" />
+    <PhotoGrid v-if="complete" :photos="shown" @open="show" />
     <section v-else-if="status === 'offline'" class="card offline" role="status">
       <p>{{ problem === 'starting' ? 'The photo server is still starting up.' : 'The photos are offline right now.' }}</p>
       <button class="chip on" type="button" @click="load()">try again</button>

@@ -5,11 +5,11 @@ import test, { after, before } from 'node:test'
 import { ADMIN, LUNA, MOCHI, STRANGER, login, startApp } from './helpers.mjs'
 
 const PHOTOS = [
-  { name: 'pub-luna', fields: { title: 'Luna public', people: ['Luna'], taken: '2026-03-03T10:00:00' } },
-  { name: 'priv-luna', fields: { title: 'Luna private', people: ['Luna', 'Mochi'], private: true, taken: '2026-03-02T10:00:00' } },
-  { name: 'unl-luna', fields: { title: 'Luna unlisted', people: ['Luna'], unlisted: true, taken: '2026-03-01T10:00:00' } },
-  { name: 'priv-mochi', fields: { title: 'Mochi secret', people: ['Mochi'], private: true, taken: '2026-02-01T10:00:00' } },
-  { name: 'pub-nobody', fields: { title: 'Nobody public', taken: '2026-01-01T10:00:00' } },
+  { name: 'pub-luna', fields: { people: ['Luna'], taken: '2026-03-03T10:00:00' } },
+  { name: 'priv-luna', fields: { people: ['Luna', 'Mochi'], private: true, taken: '2026-03-02T10:00:00' } },
+  { name: 'unl-luna', fields: { people: ['Luna'], unlisted: true, taken: '2026-03-01T10:00:00' } },
+  { name: 'priv-mochi', fields: { people: ['Mochi'], private: true, taken: '2026-02-01T10:00:00' } },
+  { name: 'pub-nobody', fields: { taken: '2026-01-01T10:00:00' } },
 ]
 const PEOPLE = [{ name: 'Luna', discord: LUNA.id }, { name: 'Mochi', discord: MOCHI.id }]
 const MINE = ['pub-luna', 'priv-luna', 'unl-luna']
@@ -42,7 +42,7 @@ test('the list holds only the photos the member is in (private ones included), w
   assert.deepEqual((await list('?visibility=private')).items.map((p) => p.id), ['priv-luna'])
   assert.equal((await list('?visibility=private')).total, 1)
 
-  for (const sort of ['newest', 'oldest', 'title', 'title-desc']) {
+  for (const sort of ['newest', 'oldest']) {
     const ids = []
     let cursor = ''
     do {
@@ -81,7 +81,7 @@ test('a member may change the visibility of their photos and nothing else', asyn
   assert.deepEqual(dry.results.map((r) => [r.id, r.status, r.error]), [['pub-luna', 'ok', undefined], ['priv-mochi', 'error', 'not_found'], ['nothing-here', 'error', 'not_found']], 'a photo that is not theirs answers like one that does not exist')
 
   for (const ops of [
-    [{ field: 'title', mode: 'set', value: 'x' }],
+    [{ field: 'event', mode: 'set', value: 'x' }],
     [{ field: 'favorite', mode: 'set', value: true }],
     [{ field: 'people', mode: 'add', value: ['rooni'] }],
     [{ field: 'access', mode: 'add', value: ['rooni'] }],

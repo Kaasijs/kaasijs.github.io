@@ -52,7 +52,6 @@ const labelOf = (key) => byKey.get(key)?.label ?? key
 const show = (value) => (Array.isArray(value) ? value.join(', ') : typeof value === 'boolean' ? (value ? 'yes' : 'no') : value) || '—'
 const full = (value) => (typeof value === 'string' && value.length === 16 ? `${value}:00` : value) // a time input leaves 00 seconds off
 const lower = (word) => word.toLowerCase()
-const titleOf = (id) => props.records.get(id)?.title || id
 
 const single = computed(() => props.ids.length === 1)
 const record = computed(() => (single.value ? props.records.get(props.ids[0]) : null))
@@ -198,7 +197,7 @@ async function trash() {
     const { results } = await api.admin.trash(ids)
     const moved = results.filter((r) => r.status === 'ok').map((r) => r.id)
     const failed = results.find((r) => r.status === 'error')
-    if (failed) problem.value = `${titleOf(failed.id)} ${why(failed.error)}`
+    if (failed) problem.value = `${failed.id} ${why(failed.error)}`
     if (moved.length) emit('trashed', moved)
   } catch (err) {
     problem.value = why(err.code)
@@ -258,7 +257,7 @@ async function trash() {
         </p>
         <ul>
           <li v-for="r in preview.results.slice(0, SHOWN)" :key="r.id" :class="r.status">
-            <b>{{ titleOf(r.id) }}</b>
+            <b>{{ r.id }}</b>
             <span v-if="r.status === 'error'" class="why">{{ why(r.error) }}</span>
             <span v-else-if="r.status === 'unchanged'" class="muted">nothing to change</span>
             <span v-for="c in r.changes" v-else :key="c.field" class="change"><i>{{ labelOf(c.field) }}</i> {{ show(c.before) }} → {{ show(c.after) }}</span>
@@ -272,7 +271,7 @@ async function trash() {
           <b>done</b>: {{ report.ok }} changed, {{ report.unchanged }} already as asked<template v-if="report.failures.length">, {{ report.failures.length }} not changed</template>.
         </p>
         <ul v-if="report.failures.length">
-          <li v-for="r in report.failures" :key="r.id" class="error"><b>{{ titleOf(r.id) }}</b> <span class="why">{{ why(r.error) }}</span></li>
+          <li v-for="r in report.failures" :key="r.id" class="error"><b>{{ r.id }}</b> <span class="why">{{ why(r.error) }}</span></li>
         </ul>
         <button class="chip" type="button" @click="report = null">ok</button>
       </div>

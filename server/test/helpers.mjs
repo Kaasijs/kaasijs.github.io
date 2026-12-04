@@ -38,7 +38,7 @@ export async function makeJpeg(file, { width = 60, height = 40, color = '#cc3366
   await sharp({ create: { width, height, channels: 3, background: color } }).jpeg().toFile(file)
 }
 
-const BLANK = { title: '', description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false, unlisted: false, favorite: false }
+const BLANK = { description: '', photographer: '', copyright: '', event: '', city: '', country: '', taken: '', people: [], tags: [], private: false, unlisted: false, favorite: false }
 
 // a JPEG in <root>/photos/originals with the given fields written into it (through the same code the editor will use)
 export async function addPhoto(root, metadata, name, fields = {}, look = {}) {

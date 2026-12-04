@@ -6,12 +6,12 @@ import test, { after, before } from 'node:test'
 import { ADMIN, LUNA, MOCHI, STRANGER, addPhoto, get, login, readPeople, startApp } from './helpers.mjs'
 
 const PHOTOS = [
-  { name: 'a-public', fields: { title: 'Public one', people: ['Luna'], tags: ['EF30'], city: 'Hamburg', country: 'Germany', taken: '2026-11-30T10:00:00' } },
-  { name: 'b-private-luna', fields: { title: 'Private Luna', people: ['Luna'], private: true, taken: '2026-11-29T10:00:00' } },
-  { name: 'c-private-mochi', fields: { title: 'Private Mochi', people: ['Mochi'], private: true, taken: '2026-11-28T10:00:00' } },
-  { name: 'd-private-granted', fields: { title: 'Private granted', people: ['Rooni'], private: true, taken: '2026-11-27T10:00:00' } },
-  { name: 'e-private-nobody', fields: { title: 'Private nobody', private: true, taken: '2026-11-26T10:00:00' } },
-  { name: 'f-public-nova', fields: { title: 'Nova', people: ['Nova'], taken: '2026-11-25T10:00:00' } },
+  { name: 'a-public', fields: { people: ['Luna'], tags: ['EF30'], city: 'Hamburg', country: 'Germany', taken: '2026-11-30T10:00:00' } },
+  { name: 'b-private-luna', fields: { people: ['Luna'], private: true, taken: '2026-11-29T10:00:00' } },
+  { name: 'c-private-mochi', fields: { people: ['Mochi'], private: true, taken: '2026-11-28T10:00:00' } },
+  { name: 'd-private-granted', fields: { people: ['Rooni'], private: true, taken: '2026-11-27T10:00:00' } },
+  { name: 'e-private-nobody', fields: { private: true, taken: '2026-11-26T10:00:00' } },
+  { name: 'f-public-nova', fields: { people: ['Nova'], taken: '2026-11-25T10:00:00' } },
 ]
 const PEOPLE = [{ name: 'Luna', discord: LUNA.id }, { name: 'Mochi', discord: MOCHI.id }, { name: 'Rooni' }]
 const ACCESS = { 'd-private-granted': ['Mochi'] }
@@ -40,7 +40,7 @@ const ROUTES = [
   ['GET', '/api/admin/photos'],
   ['GET', '/api/admin/people'],
   ['GET', '/api/admin/sync'],
-  ['PATCH', '/api/admin/photos', { ids: ['a-public'], ops: [{ field: 'title', mode: 'set', value: 'x' }], dryRun: true }],
+  ['PATCH', '/api/admin/photos', { ids: ['a-public'], ops: [{ field: 'event', mode: 'set', value: 'x' }], dryRun: true }],
   ['PUT', '/api/admin/people', { name: 'Someone' }],
   ['POST', '/api/admin/sync', {}],
 ]
@@ -65,7 +65,7 @@ test('admin routes: the check comes before anything else, so a signed-out visito
 })
 
 test('admin routes: changes must come from our own website, as JSON, and small', async () => {
-  const body = { ids: ['a-public'], ops: [{ field: 'title', mode: 'set', value: 'Public one' }], dryRun: true }
+  const body = { ids: ['a-public'], ops: [{ field: 'event', mode: 'set', value: 'Public one' }], dryRun: true }
   const as = (extra) => call(ctx, 'PATCH', '/api/admin/photos', { cookie: cookies.admin, body, ...extra })
   assert.equal((await as({})).status, 200)
   assert.equal((await as({ origin: null })).status, 403, 'no Origin')
@@ -113,8 +113,8 @@ test('list: every photo, private ones too, as the editor needs it', async () => 
   assert.equal(body.total, 6)
   assert.equal(body.next, null)
   const [first, , , granted] = body.items
-  assert.deepEqual(Object.keys(first).sort(), ['access', 'camera', 'city', 'copyright', 'country', 'description', 'event', 'favorite', 'file', 'h', 'id', 'large', 'lens', 'medium', 'people', 'photographer', 'settings', 'size', 'status', 'tags', 'taken', 'thumb', 'title', 'visibility', 'w'])
-  assert.deepEqual([first.title, first.city, first.country, first.visibility, first.access, first.status, first.file], ['Public one', 'Hamburg', 'Germany', 'public', [], 'ok', 'a-public.jpg'])
+  assert.deepEqual(Object.keys(first).sort(), ['access', 'camera', 'city', 'copyright', 'country', 'description', 'event', 'favorite', 'file', 'h', 'id', 'large', 'lens', 'medium', 'people', 'photographer', 'settings', 'size', 'status', 'tags', 'taken', 'thumb', 'visibility', 'w'])
+  assert.deepEqual([first.event, first.city, first.country, first.visibility, first.access, first.status, first.file], ['', 'Hamburg', 'Germany', 'public', [], 'ok', 'a-public.jpg'])
   assert.deepEqual([granted.visibility, granted.access, granted.people], ['private', ['mochi'], ['rooni']])
   assert.equal(first.thumb, `${ctx.url}/img/a-public-480.webp`)
 })
@@ -146,7 +146,7 @@ test('list: a page keeps its place when photos come and go between requests', as
   try {
     const cookie = (await login(c, ADMIN)).cookie
     const one = await (await call(c, 'GET', '/api/admin/photos?limit=2', { cookie })).json()
-    await addPhoto(c.root, c.metadata, 'a0-brand-new', { title: 'newest', taken: '2027-01-01T10:00:00' }) // lands before the page already seen
+    await addPhoto(c.root, c.metadata, 'a0-brand-new', { taken: '2027-01-01T10:00:00' }) // lands before the page already seen
     await c.app.sync.run()
     const two = await (await call(c, 'GET', `/api/admin/photos?limit=2&cursor=${one.next}`, { cookie })).json()
     assert.deepEqual(two.items.map((i) => i.id), ['c-private-mochi', 'd-private-granted'], 'the next page starts after the last photo seen, not at position 2')
@@ -211,14 +211,14 @@ test('PATCH: what the editor sends is checked and answered with a reason', async
     assert.equal(res.status, 400, JSON.stringify(body))
     assert.deepEqual(await json(res), { error: code })
   }
-  const ok = [{ field: 'title', mode: 'set', value: 'x' }]
+  const ok = [{ field: 'event', mode: 'set', value: 'x' }]
   await refused({}, 'no_ids')
   await refused({ ids: [], ops: ok }, 'no_ids')
   await refused({ ids: Array.from({ length: 26 }, (_, i) => `p${i}`), ops: ok }, 'too_many_ids')
   await refused({ ids: ['../etc'], ops: ok }, 'bad_id')
   await refused({ ids: ['a-public'] }, 'no_ops')
   await refused({ ids: ['a-public'], ops: [{ field: 'camera', mode: 'set', value: 'x' }] }, 'unknown_field')
-  await refused({ ids: ['a-public'], ops: [{ field: 'title', mode: 'add', value: 'x' }] }, 'bad_mode')
+  await refused({ ids: ['a-public'], ops: [{ field: 'event', mode: 'add', value: 'x' }] }, 'bad_mode')
   await refused({ ids: ['a-public'], ops: [{ field: 'tags', mode: 'add', value: ['Private'] }] }, 'reserved_keyword')
   await refused({ ids: ['a-public'], ops: [{ field: 'taken', mode: 'set', value: '31 Nov' }] }, 'invalid_date')
   const unknown = await json(await send({ ids: ['nope'], ops: ok, dryRun: true }))
@@ -229,7 +229,7 @@ test('PATCH: while writes are off a preview works and a real edit says so', asyn
   const c = await startApp({ photos: PHOTOS.slice(0, 2), people: PEOPLE, writeToBox: false })
   try {
     const cookie = (await login(c, ADMIN)).cookie
-    const body = { ids: ['a-public'], ops: [{ field: 'title', mode: 'set', value: 'New' }] }
+    const body = { ids: ['a-public'], ops: [{ field: 'event', mode: 'set', value: 'New' }] }
     assert.equal((await call(c, 'PATCH', '/api/admin/photos', { cookie, body: { ...body, dryRun: true } })).status, 200)
     const real = await call(c, 'PATCH', '/api/admin/photos', { cookie, body })
     assert.equal(real.status, 503)
@@ -302,7 +302,7 @@ test('sync: the editor can start a scan and ask how it is going', async () => {
     assert.deepEqual(Object.keys(idle).sort(), ['done', 'errors', 'finishedAt', 'problems', 'queued', 'skipped', 'startedAt', 'state', 'total'])
     assert.equal(idle.state, 'idle')
 
-    await addPhoto(c.root, c.metadata, 'g-added-later', { title: 'later', taken: '2026-10-01T10:00:00' })
+    await addPhoto(c.root, c.metadata, 'g-added-later', { taken: '2026-10-01T10:00:00' })
     await writeFile(path.join(c.root, 'website', 'photos', 'original', 'bad name.jpg'), 'x')
     const started = await call(c, 'POST', '/api/admin/sync', { cookie, body: {} })
     assert.equal(started.status, 202)
