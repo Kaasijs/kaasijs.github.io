@@ -49,8 +49,8 @@ export function loadConfig(env = process.env) {
     botToken: env.DISCORD_BOT_TOKEN || '', // optional: the bot that sends direct messages
   }
 
-  const headpetMinutes = Number(env.HEADPET_DM_MINUTES || 10) // at most one "you got headpets" message per person in this time
-  if (!(headpetMinutes >= 0)) problems.push('HEADPET_DM_MINUTES must be a number of at least 0')
+  const headpetSeconds = Number(env.HEADPET_SECONDS || 10) // one pet per IP address in this time counts, the others are ignored
+  if (!(headpetSeconds >= 0)) problems.push('HEADPET_SECONDS must be a number of at least 0')
 
   // LOCAL_STORAGE_DIR swaps the Storage Box for a folder (tests, offline development)
   const storageDir = env.LOCAL_STORAGE_DIR ? path.resolve(env.LOCAL_STORAGE_DIR) : ''
@@ -71,7 +71,7 @@ export function loadConfig(env = process.env) {
     sessionSecret,
     adminIds,
     discord: Object.freeze(discord),
-    headpetMinutes,
+    headpetSeconds,
     dataDir: path.resolve(env.DATA_DIR || '.cache'),
     writeToBox: env.WRITE_TO_BOX === '1', // nothing is written to the Storage Box until this is switched on
     syncMinutes,

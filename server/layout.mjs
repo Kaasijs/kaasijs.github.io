@@ -6,6 +6,7 @@
 //   /website/photos/access.json                 who may see which private photo
 //   /website/people/<folder>/person.json        one person: name, Discord ID, card
 //   /website/people/<folder>/avatar-<hash>.glb  their 3D avatar
+//   /website/people/<folder>/img-<hash>.webp    the card's background and pricesheet pictures
 //   /website/trash/                             what the server removes is moved here, never deleted
 //   /website/history/                           the previous copy of a file the server overwrote
 export const ROOT = '/website'
@@ -20,6 +21,7 @@ export const HISTORY = `${ROOT}/history`
 export const personDir = (folder) => `${PEOPLE}/${folder}`
 export const personFile = (folder) => `${personDir(folder)}/person.json`
 export const avatarName = (avatar) => `avatar-${avatar}` // avatar is the card's value: <16 hex>.glb
+export const imageName = (image) => `img-${image}` // image is the card's value: <16 hex>.webp (the background and the pricesheet pictures)
 
 // The folder of a person: their name made safe for the box (letters, digits . _ -), and a number when two names come out the same.
 export function folderFor(name, taken) {

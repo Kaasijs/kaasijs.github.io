@@ -41,7 +41,7 @@ test('a card is public, found by any spelling of the name, and never shows a Dis
   const res = await call(ctx, 'GET', '/api/cards/luna')
   assert.equal(res.status, 200)
   const text = await res.text()
-  assert.deepEqual(JSON.parse(text), { card: { name: 'luna', tagline: '', bio: '', links: [], background: '', avatar: '' } }, 'an empty card still exists')
+  assert.deepEqual(JSON.parse(text), { card: { name: 'luna', tagline: '', blocks: [], background: '', avatar: '' } }, 'an empty card still exists')
   assert.ok(!text.includes(LUNA.id))
   assert.equal((await call(ctx, 'GET', '/api/cards/LUNA')).status, 200)
   assert.equal((await call(ctx, 'GET', `/api/cards/${encodeURIComponent('Luna')}`)).status, 200)
@@ -52,7 +52,7 @@ test('a card is public, found by any spelling of the name, and never shows a Dis
 test('a person edits only their own card; an admin edits every card; nobody else edits any', async () => {
   const card = { tagline: 'hi', bio: 'line one\nline two', links: [{ platform: 'github', label: 'code', url: 'https://github.com/luna' }] }
   assert.equal((await put('luna', card, 'luna')).status, 200)
-  assert.deepEqual((await (await call(ctx, 'GET', '/api/cards/luna')).json()).card, { name: 'luna', ...card, background: '', avatar: '' })
+  assert.deepEqual((await (await call(ctx, 'GET', '/api/cards/luna')).json()).card, { name: 'luna', tagline: card.tagline, blocks: [{ type: 'bio', text: card.bio }, { type: 'socials', links: card.links }], background: '', avatar: '' })
 
   assert.equal((await put('mochi', card, 'luna')).status, 403, 'someone else’s')
   assert.equal((await put('nobody', card, 'luna')).status, 403, 'a name that does not exist looks the same')
@@ -79,7 +79,7 @@ test('a card save touches nothing but the card: name, Discord ID and access stay
 test('a card holds a short tagline, a bio, at most 12 links from the known platforms, and only http(s) addresses', async () => {
   const ok = { platform: 'telegram', url: 'https://t.me/luna' }
   const bad = [
-    { tagline: 'x'.repeat(81) }, { tagline: 'two\nlines' }, { bio: 'x'.repeat(601) }, { tagline: 5 },
+    { tagline: 'x'.repeat(81) }, { tagline: 'two\nlines' }, { bio: 'x'.repeat(3201) }, { tagline: 5 },
     { links: 'nope' }, { links: Array(13).fill(ok) },
     { links: [{ platform: 'myspace', url: 'https://example.com' }] },
     { links: [{ platform: 'github', url: 'javascript:alert(1)' }] },
@@ -89,13 +89,13 @@ test('a card holds a short tagline, a bio, at most 12 links from the known platf
     { links: [{ ...ok, label: 'x'.repeat(41) }] },
   ]
   for (const body of bad) assert.equal((await put('luna', body, 'luna')).status, 400, JSON.stringify(body).slice(0, 80))
-  assert.equal((await put('luna', { links: Array(12).fill(ok), bio: 'x'.repeat(600) }, 'luna')).status, 200)
+  assert.equal((await put('luna', { links: Array(12).fill(ok), bio: 'x'.repeat(3200) }, 'luna')).status, 200)
   assert.equal((await call(ctx, 'PUT', '/api/admin/cards/luna', { cookie: cookie.luna, body: [1] })).status, 400)
   const res = await put('luna', { links: [{ ...ok, label: '  me  ' }], avatar: 'aaaaaaaaaaaaaaaa.glb' }, 'luna')
-  assert.deepEqual((await res.json()).card, { name: 'luna', tagline: '', bio: '', links: [{ platform: 'telegram', label: 'me', url: 'https://t.me/luna' }], background: '', avatar: '' }, 'an avatar cannot be set through a card save')
+  assert.deepEqual((await res.json()).card, { name: 'luna', tagline: '', blocks: [{ type: 'socials', links: [{ platform: 'telegram', label: 'me', url: 'https://t.me/luna' }] }], background: '', avatar: '' }, 'an avatar cannot be set through a card save')
 })
 
-test('avatars: admin only, a real GLB of at most 10 MB, stored by content, served to everyone while a card uses it', async () => {
+test('avatars: admin only, a real GLB of at most 32 MB, stored by content, served to everyone while a card uses it', async () => {
   const file = glb(200)
   assert.equal((await avatar('rooni', file, 'luna')).status, 403)
   assert.equal((await avatar('luna', file, 'luna')).status, 403, 'not even on their own card')
@@ -104,7 +104,7 @@ test('avatars: admin only, a real GLB of at most 10 MB, stored by content, serve
   assert.equal((await avatar('rooni', glb(200, { version: 1 }))).status, 415)
   assert.equal((await avatar('rooni', glb(200, { length: 199 }))).status, 415, 'it declares another length than it has')
   assert.equal((await avatar('rooni', Buffer.alloc(8))).status, 415)
-  const big = await avatar('rooni', glb(10 * 1024 * 1024 + 1)).then((res) => res.status, () => 413) // the server may hang up before the body is sent: also a refusal
+  const big = await avatar('rooni', glb(32 * 1024 * 1024 + 1)).then((res) => res.status, () => 413) // the server may hang up before the body is sent: also a refusal
   assert.equal(big, 413)
   assert.equal((await avatar('nobody', file)).status, 404)
 

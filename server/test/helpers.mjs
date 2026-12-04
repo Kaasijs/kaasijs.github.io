@@ -103,8 +103,15 @@ export async function startDiscord() {
     const sent = /^\/api\/channels\/dm-(\d+)\/messages$/.exec(url.pathname)
     if (req.method === 'POST' && sent) {
       if (req.headers.authorization !== 'Bot test-bot') return reply(401, {})
-      messages.push({ to: sent[1], content: JSON.parse(await text(req)).content })
-      return reply(200, {})
+      messages.push({ id: `m${messages.length + 1}`, to: sent[1], content: JSON.parse(await text(req)).content })
+      return reply(200, { id: messages.at(-1).id })
+    }
+    const edited = /^\/api\/channels\/dm-(\d+)\/messages\/(m\d+)$/.exec(url.pathname)
+    if (req.method === 'PATCH' && edited) {
+      const message = messages.find((m) => m.id === edited[2])
+      if (req.headers.authorization !== 'Bot test-bot' || !message) return reply(404, {})
+      message.content = JSON.parse(await text(req)).content
+      return reply(200, { id: message.id })
     }
     reply(404, {})
   })

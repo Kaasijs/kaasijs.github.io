@@ -1,6 +1,9 @@
 <script setup>
-import { siTelegram, siDiscord, siInstagram, siYoutube, siTiktok, siBluesky, siSpotify, siGithub } from 'simple-icons'
+import { siTelegram, siDiscord, siInstagram, siYoutube, siTiktok, siBluesky, siSpotify, siGithub, siX, siFacebook, siTwitch, siReddit, siPinterest, siSnapchat, siThreads, siWhatsapp, siSteam, siTumblr, siPatreon, siKofi, siSoundcloud, siMastodon, siDeviantart, siArtstation } from 'simple-icons'
 
+// barq and FurAffinity have their own logo pictures (public/assets) instead of an icon from simple-icons
+const barq = { title: 'barq', slug: 'barq', image: '/assets/barq.webp' }
+const furaffinity = { title: 'Fur Affinity', slug: 'furaffinity', image: '/assets/furaffinity.webp' }
 const insta = 'radial-gradient(circle at 30% 107%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285aeb 90%)'
 
 // per platform (see shared/platforms.js): [icon, tile background, logo colour] — styled after each site's own favicon
@@ -13,6 +16,24 @@ const LOOK = {
   bluesky: [siBluesky, '#fff', '#1185fe'],
   spotify: [siSpotify, '#121212', '#1ed760'],
   github: [siGithub, '#fff', '#181717'],
+  x: [siX, '#000', '#fff'],
+  facebook: [siFacebook, '#1877f2', '#fff'],
+  twitch: [siTwitch, '#9146ff', '#fff'],
+  reddit: [siReddit, '#ff4500', '#fff'],
+  pinterest: [siPinterest, '#fff', '#e60023'],
+  snapchat: [siSnapchat, '#fffc00', '#000'],
+  threads: [siThreads, '#000', '#fff'],
+  whatsapp: [siWhatsapp, '#25d366', '#fff'],
+  steam: [siSteam, '#171a21', '#fff'],
+  tumblr: [siTumblr, '#001935', '#fff'],
+  patreon: [siPatreon, '#fff', '#ff424d'],
+  kofi: [siKofi, '#ff5e5b', '#fff'],
+  soundcloud: [siSoundcloud, '#ff5500', '#fff'],
+  mastodon: [siMastodon, '#6364ff', '#fff'],
+  deviantart: [siDeviantart, '#05cc47', '#fff'],
+  artstation: [siArtstation, '#13aff0', '#fff'],
+  barq: [barq, 'transparent'],
+  furaffinity: [furaffinity, 'transparent'],
 }
 
 // The home page's own links; a person's card passes theirs: [{ platform, label?, url }]
@@ -37,7 +58,8 @@ const handle = (link) => link.label || new URL(link.url).hostname.replace(/^www\
 <template>
   <div class="socials">
     <a v-for="link in props.links" :key="link.url" class="card" :href="link.url" target="_blank" rel="noopener noreferrer">
-      <svg :class="LOOK[link.platform][0].slug" :style="{ background: LOOK[link.platform][1], fill: LOOK[link.platform][2] }" viewBox="0 0 24 24" aria-hidden="true"><path :d="LOOK[link.platform][0].path" /></svg>
+      <img v-if="LOOK[link.platform][0].image" :src="LOOK[link.platform][0].image" alt="" />
+      <svg v-else :class="LOOK[link.platform][0].slug" :style="{ background: LOOK[link.platform][1], fill: LOOK[link.platform][2] }" viewBox="0 0 24 24" aria-hidden="true"><path :d="LOOK[link.platform][0].path" /></svg>
       <span><strong>{{ LOOK[link.platform][0].title }}</strong><small>{{ handle(link) }}</small></span>
     </a>
   </div>
@@ -46,7 +68,7 @@ const handle = (link) => link.label || new URL(link.url).hostname.replace(/^www\
 <style scoped>
 .socials { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 a { display: flex; align-items: center; gap: 16px; padding: 16px; }
-svg {
+svg, img {
   flex: none;
   width: 60px;
   height: 60px;
@@ -55,7 +77,8 @@ svg {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
   transition: transform 0.4s var(--ease);
 }
-a:hover svg { transform: scale(1.12) rotate(8deg); }
+img { padding: 0; box-shadow: none; }
+a:hover :is(svg, img) { transform: scale(1.12) rotate(8deg); }
 .tiktok path { filter: drop-shadow(-1.5px -1.5px 0 #25f4ee) drop-shadow(1.5px 1.5px 0 #fe2c55); }
 span { display: flex; flex-direction: column; min-width: 0; }
 strong { font-size: 1.35rem; }

@@ -36,8 +36,13 @@ router.beforeResolve((to, from) => {
   if (!document.startViewTransition || to.path === from.path || !from.name) return
   const reach = Math.hypot(Math.max(point.x, innerWidth - point.x), Math.max(point.y, innerHeight - point.y)) // distance to the farthest corner
   document.documentElement.style.cssText += `--x:${point.x}px;--y:${point.y}px;--reach:${reach}px`
+  // the navbar changes width and links between the site and the admin area: it would be stretched between the two, so for that
+  // trip it is part of the page (it sinks away and the iris opens the new one) instead of staying put
+  const crossing = from.path.startsWith('/admin') !== to.path.startsWith('/admin')
+  if (crossing) document.documentElement.dataset.crossing = ''
   return new Promise((proceed) => {
-    document.startViewTransition(() => { proceed(); return new Promise((r) => { done = r }) })
+    const transition = document.startViewTransition(() => { proceed(); return new Promise((r) => { done = r }) })
+    transition.finished.finally(() => delete document.documentElement.dataset.crossing)
   })
 })
 router.afterEach((to) => {

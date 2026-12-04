@@ -70,6 +70,14 @@ export function createHttp(cfg, { viewerFrom, log = () => {} }) {
     if (!/^model\/gltf-binary(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'glb_only')
   }
 
+  // A card picture: from the person whose card it is, or an admin (the route checks whose). The body is the image itself.
+  function guardImage({ req, viewer }) {
+    if (!viewer) throw new HttpError(401, 'sign_in')
+    if (!viewer.admin && !viewer.person) throw new HttpError(403, 'forbidden')
+    guardOrigin(req)
+    if (!/^image\/(?:jpeg|png|webp)(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'image_only')
+  }
+
   // An upload is admin-only like a change, but its body is the image itself (image/jpeg, which also forces a CORS preflight).
   function guardUpload({ req, viewer }) {
     if (!viewer) throw new HttpError(401, 'sign_in')
@@ -126,5 +134,5 @@ export function createHttp(cfg, { viewerFrom, log = () => {} }) {
     }
   }
 
-  return { route, handle, json, readJson, saveBody, guardOrigin, guardMutation, guardMember, guardAvatar, guardUpload }
+  return { route, handle, json, readJson, saveBody, guardOrigin, guardMutation, guardMember, guardAvatar, guardImage, guardUpload }
 }

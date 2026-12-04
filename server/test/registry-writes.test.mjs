@@ -61,8 +61,8 @@ test('a name only tagged in photos has a card for the admin, and saving it adds 
   assert.equal((await fetch(`${ctx.url}/api/cards/nova`)).status, 404, 'not public until it is saved')
   assert.equal((await fetch(`${ctx.url}/api/cards/nova`, { headers: { Cookie: admin } })).status, 200, 'but an admin can open it')
 
-  assert.equal((await send('PUT', '/api/admin/cards/nova', { tagline: 'photo fan', background: '#ffd6e8' })).status, 200)
-  assert.deepEqual((await readPeople(ctx.root)).find((p) => p.name === 'nova'), { name: 'nova', card: { tagline: 'photo fan', background: '#ffd6e8' } })
+  assert.equal((await send('PUT', '/api/admin/cards/nova', { tagline: 'photo fan', sections: ['pricesheet'], prices: [{ title: 'fullbody', price: '€25' }] })).status, 200)
+  assert.deepEqual((await readPeople(ctx.root)).find((p) => p.name === 'nova'), { name: 'nova', card: { tagline: 'photo fan', blocks: [{ type: 'pricesheet', items: [{ title: 'fullbody', price: '€25' }] }] } })
   assert.equal((await (await fetch(`${ctx.url}/api/cards/nova`)).json()).card.tagline, 'photo fan', 'public now')
 })
 

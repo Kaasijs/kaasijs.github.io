@@ -10,4 +10,5 @@ import Navbar from './components/Navbar.vue'
 
 <style>
 .site-nav { position: fixed; inset: 0 0 auto; z-index: 10; view-transition-name: nav; }
+:root[data-crossing] .site-nav { view-transition-name: none; } /* see router.js */
 </style>

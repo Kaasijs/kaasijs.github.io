@@ -30,7 +30,8 @@ async function loadOwn(src) {
   gltf.scene.traverse((mesh) => {
     if (!mesh.isMesh) return
     mesh.frustumCulled = false
-    const shade = ({ map, color }) => toon({ map, color, vertexColors: !!mesh.geometry.attributes.color })
+    const shade = ({ map, color, transparent, opacity, alphaTest, side, depthWrite }) => // a see-through texture (a mouth drawn on a plane) has to stay see-through
+      toon({ map, color, transparent, opacity, alphaTest, side, depthWrite, vertexColors: !!mesh.geometry.attributes.color })
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(shade) : shade(mesh.material)
     if (mesh.morphTargetDictionary) faces.push(mesh)
   })

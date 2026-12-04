@@ -1,14 +1,18 @@
-// A person's card: a tagline, a biography, links to their social media and, optionally, their own 3D avatar (a GLB file).
+// A person's card: a tagline, blocks (biography, socials, pricesheet; as many as they like, in their order, each with an optional heading), a background picture and, optionally, their own 3D avatar (a GLB file).
 // cleanCard is the one place that decides what a card may hold. Strict (what a person sends) it refuses what is wrong with a 400;
 // lenient (what people.json holds) it drops what is wrong, so a hand-edited file can never break the site.
 import { open } from 'node:fs/promises'
+import sharp from 'sharp'
 import { PLATFORMS } from '../shared/platforms.js'
 import { HttpError } from './errors.mjs'
 
-export const MAX_AVATAR = 10 * 1024 * 1024 // bytes
+export const MAX_AVATAR = 32 * 1024 * 1024 // bytes
 export const AVATAR_FILE = /^[0-9a-f]{16}\.glb$/
-const COLOR = /^#[0-9a-f]{6}$/ // the card's background, like #ffd6e8
-const MAX = { tagline: 80, bio: 600, links: 12, label: 40, url: 300 }
+export const IMAGE_FILE = /^[0-9a-f]{16}\.webp$/ // the background and the pricesheet pictures
+export const MAX_IMAGE = 5 * 1024 * 1024 // bytes
+export const BACKGROUND_SIZE = 754 // pixels, width and height
+export const SECTIONS = ['bio', 'socials', 'pricesheet'] // the kinds of block a card can have
+const MAX = { tagline: 80, blocks: 12, bio: 3200, links: 12, label: 40, url: 300, prices: 24, title: 60, price: 20 }
 
 function link(raw, strict) {
   const bad = () => { if (strict) throw new HttpError(400, 'bad_link'); return null }
@@ -21,34 +25,76 @@ function link(raw, strict) {
   return { platform: raw.platform, ...(label.trim() ? { label: label.trim() } : {}), url: url.href }
 }
 
-// raw: { tagline?, bio?, links?, background?, avatar? } -> the same, cleaned (an empty field is left out), or undefined when nothing is left
+function priceItem(raw, strict) {
+  const bad = () => { if (strict) throw new HttpError(400, 'bad_prices'); return null }
+  if (!raw || typeof raw !== 'object') return bad()
+  const title = typeof raw.title === 'string' ? raw.title.trim() : ''
+  const price = raw.price === undefined || raw.price === null ? '' : raw.price
+  if (!title || title.length > MAX.title || typeof price !== 'string' || price.trim().length > MAX.price || /\p{Cc}/u.test(title + price)) return bad() // no line breaks or other control characters
+  const image = typeof raw.image === 'string' && IMAGE_FILE.test(raw.image) ? raw.image : ''
+  if (raw.image && !image) return bad()
+  return { title, ...(price.trim() ? { price: price.trim() } : {}), ...(image ? { image } : {}) }
+}
+
+const oneLine = (value, max) => {
+  const clean = typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : null
+  return clean === null || clean.length > max || clean.includes('\n') ? null : clean
+}
+
+// A list of at most `max` items, each cleaned by `item` (lenient: the bad ones are dropped)
+function list(raw, max, item, code, strict) {
+  const items = raw === undefined || raw === null ? [] : raw
+  if (!Array.isArray(items) || items.length > max) {
+    if (strict) throw new HttpError(400, code)
+    return []
+  }
+  return items.map((one) => item(one, strict)).filter(Boolean)
+}
+
+// One block of the card: { type: 'bio', title?, text } | { type: 'socials', title?, links } | { type: 'pricesheet', title?, items }
+// The title is the heading shown above it; without one nothing is shown.
+function block(raw, strict) {
+  const bad = (code) => { if (strict) throw new HttpError(400, code); return null }
+  if (!raw || typeof raw !== 'object' || !SECTIONS.includes(raw.type)) return bad('bad_blocks')
+  const title = raw.title === undefined || raw.title === null || raw.title === '' ? '' : oneLine(raw.title, MAX.title)
+  if (title === null) return bad('bad_title')
+  const head = { type: raw.type, ...(title ? { title } : {}) }
+  if (raw.type === 'bio') {
+    const text = raw.text === undefined || raw.text === null ? '' : typeof raw.text === 'string' ? raw.text.replace(/\r\n?/g, '\n').trim() : null
+    return text === null || text.length > MAX.bio ? bad('bad_bio') : { ...head, text }
+  }
+  if (raw.type === 'socials') return { ...head, links: list(raw.links, MAX.links, link, 'bad_links', strict) }
+  return { ...head, items: list(raw.items, MAX.prices, priceItem, 'bad_prices', strict) }
+}
+
+const isEmpty = (one) => !(one.text || one.links?.length || one.items?.length)
+
+// raw: { tagline?, blocks?, background?, avatar? } -> the same, cleaned (an empty field is left out), or undefined when nothing is left.
+// A card as it was before blocks ({ bio?, links?, prices?, sections? }) is turned into blocks, so old people files keep working.
 export function cleanCard(raw, { strict = false } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     if (strict) throw new HttpError(400, 'bad_json')
     return undefined
   }
   const card = {}
-  const text = (key, max, oneLine) => {
-    const value = raw[key] === undefined || raw[key] === null ? '' : raw[key]
-    const clean = typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : null
-    if (clean === null || clean.length > max || (oneLine && clean.includes('\n'))) {
-      if (strict) throw new HttpError(400, key === 'tagline' ? 'bad_tagline' : 'bad_bio')
-      return
-    }
-    if (clean) card[key] = clean
-  }
-  text('tagline', MAX.tagline, true)
-  text('bio', MAX.bio, false)
-  const links = raw.links === undefined || raw.links === null ? [] : raw.links
-  if (!Array.isArray(links) || links.length > MAX.links) {
-    if (strict) throw new HttpError(400, 'bad_links')
+  const tagline = raw.tagline === undefined || raw.tagline === null ? '' : oneLine(raw.tagline, MAX.tagline)
+  if (tagline === null) { if (strict) throw new HttpError(400, 'bad_tagline') } else if (tagline) card.tagline = tagline
+
+  let blocks
+  if (raw.blocks !== undefined && raw.blocks !== null) {
+    blocks = list(raw.blocks, MAX.blocks, block, 'bad_blocks', strict)
   } else {
-    const clean = links.map((item) => link(item, strict)).filter(Boolean)
-    if (clean.length) card.links = clean
+    let order = ['bio', 'socials']
+    if (Array.isArray(raw.sections) && raw.sections.every((section) => SECTIONS.includes(section))) order = [...new Set(raw.sections)]
+    else if (strict && raw.sections !== undefined && raw.sections !== null) throw new HttpError(400, 'bad_sections')
+    const old = { bio: { type: 'bio', text: raw.bio }, socials: { type: 'socials', links: raw.links }, pricesheet: { type: 'pricesheet', items: raw.prices } }
+    blocks = order.map((type) => block(old[type], strict)).filter((one) => one && !isEmpty(one))
   }
-  const background = typeof raw.background === 'string' ? raw.background.trim().toLowerCase() : ''
-  if (COLOR.test(background)) card.background = background
-  else if (strict && raw.background) throw new HttpError(400, 'bad_background')
+  if (blocks.length) card.blocks = blocks
+
+  const background = typeof raw.background === 'string' ? raw.background.trim() : ''
+  if (IMAGE_FILE.test(background)) card.background = background
+  else if (strict && background) throw new HttpError(400, 'bad_background') // an old #colour in people.json is simply dropped
   if (typeof raw.avatar === 'string' && AVATAR_FILE.test(raw.avatar) && !strict) card.avatar = raw.avatar
   return Object.keys(card).length ? card : undefined
 }
@@ -62,4 +108,18 @@ export async function checkGlb(file, size) {
   const handle = await open(file, 'r')
   try { await handle.read(head, 0, 12, 0) } finally { await handle.close() }
   if (head.toString('latin1', 0, 4) !== 'glTF' || head.readUInt32LE(4) !== 2 || head.readUInt32LE(8) !== size) throw new HttpError(415, 'not_glb')
+}
+
+// An uploaded picture checked and re-encoded as WebP (which also drops whatever metadata it carried). The background must be exactly
+// 754 x 754; a pricesheet picture is shrunk to fit 800 pixels. Writes `to`, returns nothing.
+export async function prepareImage(from, to, kind) {
+  let info
+  try { info = await sharp(from).metadata() } catch { throw new HttpError(415, 'not_image') }
+  if (!['jpeg', 'png', 'webp'].includes(info.format) || !info.width || !info.height) throw new HttpError(415, 'not_image')
+  if (kind === 'background') {
+    if (info.width !== BACKGROUND_SIZE || info.height !== BACKGROUND_SIZE) throw new HttpError(422, 'bad_background_size')
+    await sharp(from).webp({ quality: 90 }).toFile(to)
+  } else {
+    await sharp(from).rotate().resize({ width: 800, height: 800, fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toFile(to)
+  }
 }

@@ -40,12 +40,25 @@ export const photo = (id) => call(`/api/photos/${encodeURIComponent(id)}`) // on
 
 export const card = (name) => call(`/api/cards/${encodeURIComponent(name)}`) // { card: { name, tagline, bio, links, background, avatar } }, for anyone
 
-export const headpets = (name) => call(`/api/cards/${encodeURIComponent(name)}/headpets`, { method: 'POST' }) // tells that person on Discord
+export const cardImage = (file) => `${API}/card-images/${file}` // a card's background or pricesheet picture
+
+export const headpets = (name) => call(`/api/cards/${encodeURIComponent(name)}/headpets`, { method: 'POST', body: { page: location.href } }) // tells that person on Discord, and where it happened
 
 export const admin = {
   photo: (id) => call(`/api/admin/photos/${encodeURIComponent(id)}`), // { photo }
   saveCard: (name, card) => call(`/api/admin/cards/${encodeURIComponent(name)}`, { method: 'PUT', body: card }), // { card }
   removeAvatar: (name) => call(`/api/admin/cards/${encodeURIComponent(name)}/avatar/remove`, { method: 'POST' }),
+  async uploadImage(name, file, kind) { // a card picture (kind: 'background' or 'price') is the body -> { image }, the file name to save on the card
+    let res
+    try {
+      res = await fetch(`${API}/api/admin/cards/${encodeURIComponent(name)}/image?kind=${kind}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': file.type }, body: file })
+    } catch {
+      throw new ApiError(0, 'offline')
+    }
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new ApiError(res.status, data?.error ?? 'error')
+    return data
+  },
   async uploadAvatar(name, file) { // the GLB itself is the body -> { card }
     let res
     try {

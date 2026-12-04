@@ -206,6 +206,8 @@ export function createRegistry({ storage, dataDir }) {
         return { ...withoutCard(person), ...(Object.keys(next).length ? { card: next } : {}) }
       }),
     usesAvatar: (file) => api.avatarFolder(file) !== '',
+    // The folder of the person whose card uses this picture (as its background or on its pricesheet), or ''
+    imageFolder: (file) => [...folderByKey].find(([key]) => { const card = people.get(key).card; return card?.background === file || card?.blocks?.some((one) => one.items?.some((item) => item.image === file)) })?.[1] ?? '',
 
     // entries: [{ id, names }]. An empty list removes the photo's entry. One write for all of them.
     async setAccessMany(entries) {
