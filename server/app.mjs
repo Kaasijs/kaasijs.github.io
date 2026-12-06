@@ -10,11 +10,13 @@ import { createSync } from './photos/sync.mjs'
 import { createTrash } from './photos/trash.mjs'
 import { createUploader } from './photos/upload.mjs'
 import { createNotifier } from './notify.mjs'
+import { createProfiles } from './profiles.mjs'
 import { createQueue } from './queue.mjs'
 import { createRegistry } from './registry.mjs'
 import { adminRoutes } from './routes/admin.mjs'
 import { authRoutes } from './routes/auth.mjs'
 import { cardRoutes } from './routes/cards.mjs'
+import { profileRoutes } from './routes/profiles.mjs'
 import { publicRoutes } from './routes/public.mjs'
 import { createStorage, guardWrites } from './storage/index.mjs'
 
@@ -25,7 +27,7 @@ export function createApp(cfg, deps = {}) {
   const metadata = deps.metadata ?? createMetadata()
   const queue = createQueue()
   const registry = createRegistry({ storage, dataDir: cfg.dataDir })
-  const store = createStore({ storage, dataDir: cfg.dataDir })
+  const store = createStore({ storage, dataDir: cfg.dataDir, queue, log })
   const images = createImages({ storage, dataDir: cfg.dataDir })
   const sync = createSync({ storage, store, metadata, queue, images, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox, log })
   const editor = createEditor({ store, registry, storage, metadata, queue, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox, log })
@@ -34,10 +36,12 @@ export function createApp(cfg, deps = {}) {
   const uploader = createUploader({ store, storage, metadata, queue, sync, saveBody: http.saveBody, dataDir: cfg.dataDir, writeToBox: cfg.writeToBox })
 
   publicRoutes(http, { cfg, store, registry, images, sync, storage })
-  authRoutes(http, { cfg })
+  const profiles = createProfiles({ cfg, registry, storage, queue, log })
+  authRoutes(http, { cfg, registry, profiles })
+  profileRoutes(http, { registry, profiles })
   const notifier = createNotifier(cfg, { registry, log })
   cardRoutes(http, { cfg, registry, queue, storage, notifier, store })
-  adminRoutes(http, { cfg, store, registry, editor, sync, queue, trash, uploader })
+  adminRoutes(http, { cfg, store, registry, editor, sync, queue, trash, uploader, profiles })
 
   return {
     handle: http.handle,
@@ -56,6 +60,9 @@ export function createApp(cfg, deps = {}) {
       await registry.load().catch(() => {}) // a box outage keeps the registry we have
       await sync.run()
     },
-    close: () => metadata.end(),
+    async close() {
+      await store.flush() // an index still waiting to go to the box goes now
+      return metadata.end()
+    },
   }
 }

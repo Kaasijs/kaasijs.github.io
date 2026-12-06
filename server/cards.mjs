@@ -11,8 +11,9 @@ export const AVATAR_FILE = /^[0-9a-f]{16}\.glb$/
 export const IMAGE_FILE = /^[0-9a-f]{16}\.webp$/ // the background and the pricesheet pictures
 export const MAX_IMAGE = 5 * 1024 * 1024 // bytes
 export const BACKGROUND_SIZE = 754 // pixels, width and height
-export const SECTIONS = ['bio', 'socials', 'pricesheet', 'projects'] // the kinds of block a card can have
-const MAX = { tagline: 80, blocks: 12, bio: 3200, links: 12, label: 40, url: 300, prices: 24, title: 60, price: 20, projects: 12, about: 300, tag: 30, button: 30 }
+export const SECTIONS = ['heading', 'text', 'spacer', 'bio', 'socials', 'pricesheet', 'projects']
+export const SPACERS = ['small', 'medium', 'large'] // the kinds of block a card can have
+const MAX = { tagline: 80, blocks: 2048, heading: 80, bio: 3200, links: 12, label: 40, url: 300, prices: 24, title: 60, price: 20, projects: 12, about: 300, tag: 30, button: 30 }
 
 function link(raw, strict) {
   const bad = () => { if (strict) throw new HttpError(400, 'bad_link'); return null }
@@ -64,15 +65,22 @@ function list(raw, max, item, code, strict) {
   return items.map((one) => item(one, strict)).filter(Boolean)
 }
 
-// One block of the card: { type: 'bio', title?, text } | { type: 'socials', title?, links } | { type: 'pricesheet', title?, items }
-// The title is the heading shown above it; without one nothing is shown.
+// One block of the card: { type: 'heading', text } | { type: 'text' | 'bio', text } | { type: 'spacer', size } | { type: 'socials', links }
+// | { type: 'pricesheet', items } | { type: 'projects', items }. A heading is a big line of text, a spacer is empty room, text is plain
+// writing, and the biography is the same writing in a box.
 function block(raw, strict) {
   const bad = (code) => { if (strict) throw new HttpError(400, code); return null }
   if (!raw || typeof raw !== 'object' || !SECTIONS.includes(raw.type)) return bad('bad_blocks')
-  const title = raw.title === undefined || raw.title === null || raw.title === '' ? '' : oneLine(raw.title, MAX.title)
-  if (title === null) return bad('bad_title')
-  const head = { type: raw.type, ...(title ? { title } : {}) }
-  if (raw.type === 'bio') {
+  const head = { type: raw.type }
+  if (raw.type === 'heading') {
+    const text = raw.text === undefined || raw.text === null ? '' : oneLine(raw.text, MAX.heading)
+    return text === null ? bad('bad_heading') : { ...head, text }
+  }
+  if (raw.type === 'spacer') {
+    const size = raw.size === undefined || raw.size === null || raw.size === '' ? 'medium' : raw.size
+    return SPACERS.includes(size) ? { ...head, size } : bad('bad_spacer')
+  }
+  if (raw.type === 'bio' || raw.type === 'text') {
     const text = raw.text === undefined || raw.text === null ? '' : typeof raw.text === 'string' ? raw.text.replace(/\r\n?/g, '\n').trim() : null
     return text === null || text.length > MAX.bio ? bad('bad_bio') : { ...head, text }
   }
@@ -82,6 +90,9 @@ function block(raw, strict) {
 }
 
 const isEmpty = (one) => !(one.text || one.links?.length || one.items?.length)
+
+// A block saved with a heading of its own (how cards used to be) becomes a heading block in front of it, so nothing written is lost.
+const withOwnHeadings = (blocks) => (Array.isArray(blocks) ? blocks.flatMap((one) => (typeof one?.title === 'string' && one.title.trim() && one.type !== 'heading' ? [{ type: 'heading', text: one.title.trim() }, one] : [one])) : blocks)
 
 // raw: { tagline?, blocks?, background?, avatar? } -> the same, cleaned (an empty field is left out), or undefined when nothing is left.
 // A card as it was before blocks ({ bio?, links?, prices?, sections? }) is turned into blocks, so old people files keep working.
@@ -96,7 +107,8 @@ export function cleanCard(raw, { strict = false } = {}) {
 
   let blocks
   if (raw.blocks !== undefined && raw.blocks !== null) {
-    blocks = list(raw.blocks, MAX.blocks, block, 'bad_blocks', strict)
+    if (strict && Array.isArray(raw.blocks) && raw.blocks.length > MAX.blocks) throw new HttpError(400, 'too_many_blocks')
+    blocks = list(withOwnHeadings(raw.blocks), MAX.blocks, block, 'bad_blocks', strict)
   } else {
     let order = ['bio', 'socials']
     if (Array.isArray(raw.sections) && raw.sections.every((section) => SECTIONS.includes(section))) order = [...new Set(raw.sections)]

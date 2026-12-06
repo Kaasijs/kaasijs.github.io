@@ -98,9 +98,9 @@ export function createLocalStorage(root) {
     }
   }
 
-  async function writeText(file, text, { backupTo } = {}) {
+  async function writeText(file, text, { backupTo, previous } = {}) {
     if (backupTo) {
-      const before = await readText(file)
+      const before = previous === undefined ? await readText(file) : previous
       if (before !== null) {
         await mkdir(path.dirname(abs(backupTo)), { recursive: true })
         await writeFile(abs(backupTo), before)

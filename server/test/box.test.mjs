@@ -287,3 +287,110 @@ test('box: folders come from the same listing, and many moves go through one sft
   const batch = fake.calls.find((c) => c.file === 'sftp').batch
   assert.deepEqual(batch.filter((l) => l.startsWith('-mkdir')), ['-mkdir "website"', '-mkdir "website/photos"', '-mkdir "website/photos/original"'])
 })
+
+test('box: writeText given the text it replaces does not ask the box for it again', async (t) => {
+  const tmp = await tmpdir()
+  t.after(() => cleanup(tmp))
+  const fake = fakeBox(new Map([['people/a/person.json', Buffer.from('old')]]))
+  const storage = createBoxStorage(BOX, { exec: fake.exec, tmpDir: tmp })
+  await storage.writeText('/people/a/person.json', 'new', { backupTo: '/history/a.1.json', previous: 'old' })
+  assert.equal(fake.calls.filter((c) => c.file === 'ssh').length, 0, 'no ssh round trip for the old copy')
+  assert.equal(fake.remote.get('history/a.1.json').toString(), 'old', 'but the old copy is kept')
+  assert.equal(fake.remote.get('people/a/person.json').toString(), 'new')
+
+  await storage.writeText('/people/b/person.json', 'brand new', { backupTo: '/history/b.1.json', previous: null }) // known not to exist
+  assert.equal(fake.calls.filter((c) => c.file === 'ssh').length, 0)
+  assert.equal(fake.remote.has('history/b.1.json'), false, 'nothing to keep')
+
+  await storage.writeText('/people/a/person.json', 'newer', { backupTo: '/history/a.2.json' }) // not told: it reads it
+  assert.equal(fake.calls.filter((c) => c.file === 'ssh').length, 1)
+  assert.equal(fake.remote.get('history/a.2.json').toString(), 'new')
+})
+
+test('box: a folder already made is not made again, and a vanished one is made again', async (t) => {
+  const tmp = await tmpdir()
+  t.after(() => cleanup(tmp))
+  const remote = new Map()
+  const fake = fakeBox(remote)
+  const storage = createBoxStorage(BOX, { exec: fake.exec, tmpDir: tmp })
+  const file = path.join(tmp, 'f')
+  await writeFile(file, 'x')
+  const mkdirs = () => fake.calls.filter((c) => c.file === 'sftp').map((c) => c.batch.filter((l) => l.startsWith('-mkdir')).length)
+
+  await storage.put([{ local: file, remote: '/photos/web/one.webp' }])
+  await storage.put([{ local: file, remote: '/photos/web/two.webp' }])
+  await storage.put([{ local: file, remote: '/photos/meta/three.json' }])
+  assert.deepEqual(mkdirs(), [2, 0, 1], 'the first upload makes photos and photos/web, the second nothing, the third only photos/meta')
+
+  // the folder disappears from the box: the upload fails once, then is sent again with every -mkdir
+  const flaky = async (execFile, args) => {
+    const batch = (await readFile(args[args.indexOf('-b') + 1], 'utf8')).trim().split('\n')
+    if (execFile === 'sftp' && !batch.some((l) => l.startsWith('-mkdir'))) throw Object.assign(new Error('x'), { code: 1, stdout: '', stderr: 'Couldn\'t create file: No such file or directory' })
+    return fake.exec(execFile, args)
+  }
+  const second = createBoxStorage(BOX, { exec: flaky, tmpDir: tmp })
+  await second.put([{ local: file, remote: '/photos/web/a.webp' }]) // makes its folders
+  await second.put([{ local: file, remote: '/photos/web/b.webp' }]) // skips them, the box says no such folder, tries again with them
+  assert.equal(remote.get('photos/web/b.webp').toString(), 'x')
+})
+
+test('box: a dropped connection is not retried as a missing folder', async (t) => {
+  const tmp = await tmpdir()
+  t.after(() => cleanup(tmp))
+  let sftpRuns = 0
+  const fake = fakeBox()
+  const exec = async (file, args) => {
+    if (file === 'sftp') {
+      sftpRuns++
+      if (sftpRuns > 1) throw Object.assign(new Error('x'), { code: 255, stdout: '', stderr: 'Connection closed' })
+    }
+    return fake.exec(file, args)
+  }
+  const storage = createBoxStorage(BOX, { exec, tmpDir: tmp })
+  const file = path.join(tmp, 'f')
+  await writeFile(file, 'x')
+  await storage.put([{ local: file, remote: '/photos/web/a.webp' }])
+  await assert.rejects(storage.put([{ local: file, remote: '/photos/web/b.webp' }]), (err) => err.code === 'storage_unreachable')
+  assert.equal(sftpRuns, 2, 'one failed attempt, no second try')
+})
+
+test('box: where connections can be shared, every call rides on one; where they cannot, calls go back to one each', async (t) => {
+  const tmp = await tmpdir()
+  t.after(() => cleanup(tmp))
+
+  const shared = fakeBox(new Map([['x', Buffer.from('')]]))
+  await createBoxStorage(BOX, { exec: shared.exec, tmpDir: tmp, share: true }).stat('/photos/originals')
+  const options = shared.calls[0].args
+  assert.ok(options.includes('ControlMaster=auto') && options.includes('ControlPersist=120'))
+  assert.ok(options.some((o) => /^ControlPath=.*cm-%C$/.test(o)), 'a socket per box')
+  assert.deepEqual(options.slice(0, 3), ['-p', '23', '-i'])
+  assert.equal(options.at(-1), 'ls -l --time-style=full-iso photos/originals', 'the command is still last')
+
+  const alone = fakeBox(new Map([['x', Buffer.from('')]]))
+  await createBoxStorage(BOX, { exec: alone.exec, tmpDir: tmp, share: false }).stat('/photos/originals')
+  assert.ok(!alone.calls[0].args.some((o) => /Control/.test(o)))
+
+  // a system whose ssh cannot share (Windows says this): the call that found out is repeated without sharing, and so is every later one
+  const calls = []
+  const exec = async (file, args) => {
+    calls.push(args)
+    if (args.includes('ControlMaster=auto')) throw Object.assign(new Error('x'), { code: 255, stdout: '', stderr: 'mux_client_request_session: read from master failed: Connection reset by peer' })
+    return { stdout: REAL_LS, stderr: '' }
+  }
+  const storage = createBoxStorage(BOX, { exec, tmpDir: tmp, share: true })
+  assert.equal((await storage.stat('/photos/originals')).length, 3)
+  await storage.stat('/photos/originals')
+  assert.deepEqual(calls.map((args) => args.includes('ControlMaster=auto')), [true, false, false])
+})
+
+test('box: a socket folder whose path is too long is left out rather than breaking every call', async (t) => {
+  const tmp = await tmpdir()
+  t.after(() => cleanup(tmp))
+  const long = path.join(tmp, 'x'.repeat(80))
+  await mkdir(long, { recursive: true })
+  const fake = fakeBox(new Map([['x', Buffer.from('')]]))
+  await createBoxStorage(BOX, { exec: fake.exec, tmpDir: long, share: true }).stat('/photos/originals')
+  const sockets = fake.calls[0].args.filter((o) => o.startsWith('ControlPath='))
+  assert.ok(sockets.every((o) => o.length < 150), 'a short path in the system temp folder, or no sharing at all')
+  assert.ok(!sockets.some((o) => o.includes('x'.repeat(80))))
+})

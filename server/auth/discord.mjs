@@ -42,7 +42,7 @@ export async function fetchUser(cfg, code) {
   if (!meRes.ok) throw refused(meRes)
   const me = await meRes.json().catch(() => null)
   if (!/^\d{15,25}$/.test(String(me?.id))) throw new HttpError(400, 'login_failed') // a Discord snowflake, nothing else
-  return { id: String(me.id), name: String(me.global_name || me.username || 'Discord user').slice(0, 80) }
+  return { id: String(me.id), name: String(me.global_name || me.username || 'Discord user').slice(0, 80), avatar: typeof me.avatar === 'string' ? me.avatar : '' }
 }
 
 // Where to send people back to after signing in: only http(s) addresses on one of the allowed website origins, rebuilt from

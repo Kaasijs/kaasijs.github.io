@@ -113,18 +113,20 @@ export function createRegistry({ storage, dataDir }) {
 
   const entryOf = (text) => ({ text, ...parsePerson(text) })
 
-  async function saveFile(remote, local, data, backupTo) {
+  async function saveFile(remote, local, data, backupTo, previous) {
     const body = `${JSON.stringify(data, null, 2)}\n`
-    await storage.writeText(remote, body, { backupTo }) // the box first; refused while writes are off
+    await storage.writeText(remote, body, { backupTo, previous }) // the box first; refused while writes are off
     await writeCache(local, body)
     return body
   }
 
   // Before a write: the person's file as it is on the box right now, so edits made by hand there are never overwritten by an older copy.
-  // Returns the folder the person lives in, or '' for someone new.
+  // Returns the folder the person lives in ('' for someone new) and the text their file has on the box right now (null when there is none):
+  // that text is also the old copy that goes to the history, so the box is not asked for it a second time.
   async function fresh(name) {
     const key = normName(name)
     const folder = folderByKey.get(key)
+    const found = (at) => ({ folder: at, text: at ? folders.get(at)?.text ?? null : null })
     if (folder) {
       const text = await storage.readText(personFile(folder))
       if (text !== folders.get(folder)?.text) {
@@ -132,23 +134,23 @@ export function createRegistry({ storage, dataDir }) {
         else folders.set(folder, entryOf(text))
         rebuild()
         if (folders.get(folder)?.error) throw new HttpError(409, 'person_file_damaged')
-        return folderByKey.get(key) ?? ''
+        return found(folderByKey.get(key) ?? '')
       }
-      return folder
+      return found(folder)
     }
     const base = folderFor(name, NONE)
     if (folders.get(base)?.error) throw new HttpError(409, 'person_file_damaged') // that folder is theirs, and its file needs fixing first
     const onBox = (await storage.dirs(PEOPLE)) ?? []
-    if (onBox.some((found) => !folders.has(found))) await api.load() // a folder someone added by hand
-    return folderByKey.get(key) ?? ''
+    if (onBox.some((other) => !folders.has(other))) await api.load() // a folder someone added by hand
+    return found(folderByKey.get(key) ?? '')
   }
 
   // Changes one person: make(before) returns the new person. Written to that person's own file only.
   async function change(name, make) {
-    const known = await fresh(name)
+    const { folder: known, text: previous } = await fresh(name)
     const person = make(people.get(normName(name)))
     const folder = known || folderFor(person.name, new Set(folders.keys()))
-    const text = await saveFile(personFile(folder), cacheFile(folder), person, `${HISTORY}/people/${folder}.${stamp()}.json`)
+    const text = await saveFile(personFile(folder), cacheFile(folder), person, `${HISTORY}/people/${folder}.${stamp()}.json`, known ? previous : null)
     folders.set(folder, { text, person })
     rebuild()
     return person

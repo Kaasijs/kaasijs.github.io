@@ -1,5 +1,5 @@
 // Keeps the index in step with /website/photos/original on the box: new photos are read and get their WebPs, changed files are re-read,
-// files that vanished are marked missing (never dropped). One run at a time; the work goes through the shared queue in batches,
+// files that vanished are marked missing (never dropped by a scan; an admin removes them with the "remove N missing" button in the editor). One run at a time; the work goes through the shared queue in batches,
 // so an edit never waits for a whole library to be read.
 import { randomUUID } from 'node:crypto'
 import { rm, stat } from 'node:fs/promises'

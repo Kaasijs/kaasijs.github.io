@@ -4,7 +4,6 @@ import { useRoute } from 'vue-router'
 import * as api from '../api.js'
 import { load as loadViewer } from '../photoStore.js'
 import CardView from '../components/CardView.vue'
-import SiteFooter from '../components/SiteFooter.vue'
 import NotFound from './NotFound.vue'
 
 // A person's public card, loaded by name; CardView draws it.
@@ -38,7 +37,6 @@ watch(() => route.params.name, load, { immediate: true })
 
     <CardView v-else :card="card" />
   </main>
-  <SiteFooter />
 </template>
 
 <style scoped>

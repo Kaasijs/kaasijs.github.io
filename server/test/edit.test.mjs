@@ -198,6 +198,10 @@ test('edit: three photos are changed, and only those three, safely and with one 
     assert.deepEqual([a.people, a.private, a.sha, a.stamp, a.status], [['luna', 'rooni'], true, await sha256(original(ctx, 'a')), null, 'ok'])
     assert.equal(a.size, (await stat(original(ctx, 'a'))).size)
 
+    // the index goes to the box in the background, so the answer did not wait for it
+    assert.equal(ctx.box.calls.filter((c) => c.name === 'writeText').length, 0, 'not written yet when the answer came')
+    await ctx.app.store.flush()
+
     // exactly one index write, uploads of originals only (no WebPs), and the history of nothing that did not change
     const writes = ctx.box.calls.filter((c) => c.name === 'writeText')
     assert.deepEqual(writes.map((c) => c.args[0]), ['/website/photos/index.json'])

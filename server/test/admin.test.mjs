@@ -299,7 +299,7 @@ test('sync: the editor can start a scan and ask how it is going', async () => {
   try {
     const cookie = (await login(c, ADMIN)).cookie
     const idle = await json(await call(c, 'GET', '/api/admin/sync', { cookie }))
-    assert.deepEqual(Object.keys(idle).sort(), ['done', 'errors', 'finishedAt', 'problems', 'queued', 'skipped', 'startedAt', 'state', 'total'])
+    assert.deepEqual(Object.keys(idle).sort(), ['done', 'errors', 'finishedAt', 'missing', 'problems', 'queued', 'skipped', 'startedAt', 'state', 'total'])
     assert.equal(idle.state, 'idle')
 
     await addPhoto(c.root, c.metadata, 'g-added-later', { taken: '2026-10-01T10:00:00' })

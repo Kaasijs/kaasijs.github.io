@@ -73,6 +73,8 @@ export async function startDiscord() {
   let user = LUNA
   const codes = new Map()
   const messages = []
+  const avatars = new Map() // Discord ID -> avatar hash, for the bot's lookup
+  const downloads = [] // the avatar pictures that were fetched: [Discord ID]
   const text = async (req) => { let body = ''; for await (const chunk of req) body += chunk; return body }
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://discord.test')
@@ -96,6 +98,18 @@ export async function startDiscord() {
       const who = codes.get(String(req.headers.authorization ?? '').replace('Bearer tok-', ''))
       return who ? reply(200, who) : reply(401, {})
     }
+    const lookup = /^\/api\/users\/(\d+)$/.exec(url.pathname)
+    if (req.method === 'GET' && lookup) {
+      if (req.headers.authorization !== 'Bot test-bot') return reply(401, {})
+      return reply(200, { id: lookup[1], avatar: avatars.get(lookup[1]) ?? null })
+    }
+    const picture = /^\/cdn\/avatars\/(\d+)\/(\w+)\.png$/.exec(url.pathname)
+    if (picture) {
+      downloads.push(picture[1])
+      const png = await sharp({ create: { width: 512, height: 512, channels: 3, background: '#3366cc' } }).png().toBuffer()
+      res.writeHead(200, { 'Content-Type': 'image/png' })
+      return res.end(png)
+    }
     if (req.method === 'POST' && url.pathname === '/api/users/@me/channels') {
       const { recipient_id } = JSON.parse(await text(req))
       return reply(200, { id: `dm-${recipient_id}` })
@@ -117,6 +131,8 @@ export async function startDiscord() {
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   return {
+    avatars, // set(discordId, hash) to give someone a picture
+    downloads, // whose pictures were fetched
     messages, // what the bot sent: [{ to: Discord ID, content }]
     origin: `http://127.0.0.1:${server.address().port}`,
     as(next) { user = next },
@@ -149,6 +165,7 @@ export async function startApp({ photos = [], people, access, env = {}, writeToB
     LOCAL_STORAGE_DIR: root,
     DATA_DIR: data,
     DISCORD_API: `${discord.origin}/api`,
+    DISCORD_CDN: `${discord.origin}/cdn`,
     DISCORD_AUTHORIZE_URL: `${discord.origin}/authorize`,
     WRITE_TO_BOX: writeToBox ? '1' : '0',
     ...env,

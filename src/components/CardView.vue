@@ -15,7 +15,7 @@ const props = defineProps({ card: { type: Object, required: true }, preview: Boo
 const iconOf = (item) => LOOK[item.platform]?.[0]
 const own = computed(() => props.card.avatar || '') // the address of their own GLB
 const avatar = computed(() => own.value || props.card.name === 'kaasijs') // kaasijs is the avatar the site already has
-const filled = (one) => !!(one.text || one.links?.length || one.items?.length) // a block with nothing in it is not shown, nor is its heading
+const filled = (one) => !!(one.text || one.links?.length || one.items?.length) // a block with nothing in it is not shown
 // The card's own background is the site's scrolling sticker background with another picture: the same layer, tile size and animation, so
 // only the --bg-image variable changes. On the card page that is the whole page; in the editor it is just the preview box.
 const picture = computed(() => (props.card.background ? `url("${cardImage(props.card.background)}")` : ''))
@@ -43,9 +43,11 @@ onBeforeUnmount(() => document.documentElement.style.removeProperty('--bg-image'
       </header>
 
       <template v-for="(one, i) in card.blocks" :key="i">
-        <section v-if="filled(one)" class="block">
-          <h2 v-if="one.title" class="heading">{{ one.title }}</h2>
-          <div v-if="one.type === 'bio'" class="bio card">{{ one.text }}</div>
+        <div v-if="one.type === 'spacer'" class="spacer" :class="one.size" aria-hidden="true"></div>
+        <section v-else-if="filled(one)" class="block">
+          <h2 v-if="one.type === 'heading'" class="heading">{{ one.text }}</h2>
+          <p v-else-if="one.type === 'text'" class="text">{{ one.text }}</p>
+          <div v-else-if="one.type === 'bio'" class="bio card">{{ one.text }}</div>
           <SocialLinks v-else-if="one.type === 'socials'" :links="one.links" />
           <div v-else-if="one.type === 'projects'" class="projects">
             <a v-for="(item, n) in one.items" :key="n" class="project card" :href="item.url" target="_blank" rel="noopener noreferrer">
@@ -104,6 +106,10 @@ h1 { margin: 0; font-size: clamp(3.2rem, 7vw, 6rem); line-height: 1; overflow-wr
 .item img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: calc(var(--radius) - 4px); }
 h3 { margin: 0; font-size: 1.8rem; overflow-wrap: anywhere; }
 .block { display: grid; gap: 16px; }
+.spacer { height: 32px; }
+.spacer.small { height: 12px; }
+.spacer.large { height: 72px; }
+.text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; } /* plain writing straight on the background */
 .heading { margin: 0; font-size: clamp(2.4rem, 4vw, 3.4rem); line-height: 1.1; overflow-wrap: anywhere; }
 .price { margin: 0; color: var(--ink-soft); font-size: 1.5rem; }
 

@@ -53,7 +53,7 @@ export function createUploader({ store, storage, metadata, queue, sync, saveBody
     await Promise.all(SIZES.map((width) => rm(path.join(dataDir, 'web', webName(id, width)), { force: true }))) // small copies of an older photo with this name
     await sync.ingestLocal(file, { name, size, stamp: null }, id) // stamp null: the next scan adopts the box's date
     await store.saveLocal().catch(() => {})
-    await store.saveBox().catch(() => {})
+    store.saveBoxSoon() // the box's copy follows in the background
     const photo = store.get(id)
     return { photo, similar: similarTo(photo, store.all()) }
   }

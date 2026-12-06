@@ -11,7 +11,7 @@ const sameText = (a, b) => {
 }
 const inSeconds = (s) => Math.floor(Date.now() / 1000) + s
 
-export function authRoutes({ route, json, guardOrigin }, { cfg }) {
+export function authRoutes({ route, json, guardOrigin }, { cfg, registry, profiles }) {
   const home = `${cfg.siteOrigins[0]}/`
 
   // /auth/login?return=<page on the website>: remember where to send people back to, then go to Discord
@@ -32,6 +32,8 @@ export function authRoutes({ route, json, guardOrigin }, { cfg }) {
     const pending = unseal(cfg.sessionSecret, parseCookies(req.headers.cookie).get('state'))
     if (!code || !state || !pending || !sameText(pending.s, state)) throw new HttpError(400, 'login_failed')
     const user = await fetchUser(cfg, code)
+    const person = registry.list().find((p) => p.discord === user.id)
+    if (person) profiles.ensure(person, user.avatar) // a registered person with no picture yet gets their Discord one; in the background
     const session = seal(cfg.sessionSecret, { id: user.id, name: user.name, exp: inSeconds(WEEK) })
     res.writeHead(302, {
       Location: safeReturn(pending.r, cfg.siteOrigins) ?? home,

@@ -9,14 +9,17 @@ import CardView from '../CardView.vue'
 const props = defineProps({ card: { type: Object, required: true }, admin: Boolean })
 const emit = defineEmits(['saved'])
 
-const MAX = { tagline: 80, blocks: 12, bio: 3200, links: 12, label: 40, prices: 24, title: 60, price: 20, projects: 12, about: 300, tag: 30, button: 30 }
-const BLOCKS = { bio: 'Biography', socials: 'Socials', pricesheet: 'Pricesheet', projects: 'Projects' }
+const MAX = { tagline: 80, blocks: 2048, heading: 80, bio: 3200, links: 12, label: 40, prices: 24, title: 60, price: 20, projects: 12, about: 300, tag: 30, button: 30 }
+const BLOCKS = { heading: 'Heading', text: 'Text', spacer: 'Spacer', bio: 'Biography', socials: 'Socials', pricesheet: 'Pricesheet', projects: 'Projects' }
+const SPACERS = { small: 'small', medium: 'medium', large: 'large' }
 const WHY = {
   bad_tagline: 'the tagline is too long, or has more than one line',
   bad_bio: 'a biography is too long',
-  bad_title: 'a heading has to be one line of 60 characters at most',
+  bad_heading: 'a heading has to be one line of 80 characters at most',
+  bad_spacer: 'a spacer is small, medium or large',
   bad_projects: 'a project needs a title and a full http(s) address; 12 projects at most',
-  bad_blocks: 'a card has 12 blocks at most',
+  too_many_blocks: 'a card has 2048 blocks at most',
+  bad_blocks: 'the server does not know one of these kinds of block: it is probably an older version, restart or update it',
   bad_links: 'there are too many links',
   bad_background: 'that background is not one of your uploaded pictures',
   bad_background_size: 'the background has to be exactly 754 x 754 pixels',
@@ -36,10 +39,10 @@ const WHY = {
 const why = (err) => WHY[err.code] ?? `could not save (${err.code})`
 
 let nextId = 0
-const fresh = (type) => ({ id: nextId++, type, title: '', text: '', links: [], items: [] })
+const fresh = (type) => ({ id: nextId++, type, size: 'medium', text: '', links: [], items: [] })
 const fromCard = (one) => ({
   ...fresh(one.type),
-  title: one.title ?? '',
+  size: one.size ?? 'medium',
   text: one.text ?? '',
   links: (one.links ?? []).map((link) => ({ platform: link.platform, label: link.label ?? '', url: link.url })),
   items: (one.items ?? []).map((item) => ({ title: '', price: '', image: '', text: '', tag: '', url: '', label: '', platform: '', ...item })),
@@ -55,8 +58,7 @@ watch(() => props.card, (card) => {
 // What the preview shows and a save sends: links without an address and items without a title are left out
 const blocks = computed(() => form.blocks.map((one) => ({
   type: one.type,
-  title: one.title,
-  ...(one.type === 'bio' ? { text: one.text } : one.type === 'socials' ? { links: one.links.filter((link) => link.url.trim()) } : one.type === 'projects' ? { items: one.items.filter((item) => item.title.trim() && item.url.trim()) } : { items: one.items.filter((item) => item.title.trim()) }),
+  ...(one.type === 'heading' || one.type === 'text' || one.type === 'bio' ? { text: one.text } : one.type === 'spacer' ? { size: one.size } : one.type === 'socials' ? { links: one.links.filter((link) => link.url.trim()) } : one.type === 'projects' ? { items: one.items.filter((item) => item.title.trim() && item.url.trim()) } : { items: one.items.filter((item) => item.title.trim()) }),
 })))
 const move = (list, i, by) => list.splice(i + by, 0, list.splice(i, 1)[0]) // one step up (-1) or down (1) in the order
 const addLink = (one) => one.links.push({ platform: PLATFORMS[0], label: '', url: '' })
@@ -134,10 +136,18 @@ const removeAvatar = () => run(() => api.admin.removeAvatar(props.card.name), 'a
             <button class="chip" type="button" :disabled="i === form.blocks.length - 1" :aria-label="`Move ${BLOCKS[one.type]} down`" @click="move(form.blocks, i, 1)">↓</button>
             <button class="chip" type="button" :aria-label="`Remove ${BLOCKS[one.type]}`" @click="form.blocks.splice(i, 1)">×</button>
           </header>
-          <input v-model="one.title" class="heading" type="text" :maxlength="MAX.title" placeholder="heading above this block, like programming or photos (optional)" :aria-label="`Heading of ${BLOCKS[one.type]}`" />
 
-          <label v-if="one.type === 'bio'" class="field">
-            <span>Text <small>{{ one.text.length }}/{{ MAX.bio }}</small></span>
+          <input v-if="one.type === 'heading'" v-model="one.text" class="heading" type="text" :maxlength="MAX.heading" placeholder="a big line of text, like Programming or Photos" aria-label="Heading text" />
+
+          <label v-else-if="one.type === 'spacer'" class="field">
+            <span>Size</span>
+            <select v-model="one.size" aria-label="Size of the spacer">
+              <option v-for="(label, size) in SPACERS" :key="size" :value="size">{{ label }}</option>
+            </select>
+          </label>
+
+          <label v-else-if="one.type === 'text' || one.type === 'bio'" class="field">
+            <span>{{ one.type === 'bio' ? 'Text in a box' : 'Text' }} <small>{{ one.text.length }}/{{ MAX.bio }}</small></span>
             <textarea v-model="one.text" rows="6" :maxlength="MAX.bio" />
           </label>
 

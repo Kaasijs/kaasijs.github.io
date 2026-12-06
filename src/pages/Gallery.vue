@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { complete, load, photos, problem, status } from '../photoStore.js'
 import usePhoto from '../usePhoto.js'
-import SiteFooter from '../components/SiteFooter.vue'
 import PhotoGrid from '../components/PhotoGrid.vue'
 import PhotoDetails from '../components/PhotoDetails.vue'
 
@@ -60,7 +59,6 @@ const { open, show, close } = usePhoto(photos)
   </main>
 
   <PhotoDetails :photo="open" :list="shown" @show="show" @close="close" />
-  <SiteFooter />
 </template>
 
 <style scoped>

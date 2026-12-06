@@ -204,3 +204,16 @@ test('sync: touching a file without changing it does not make it a new photo', a
   await s.sync.run()
   assert.equal(s.store.get('a').sha, before)
 })
+
+test('sync: photos whose file is gone stay marked missing until an admin removes them with forgetMissing', async () => {
+  const s = await setup()
+  const { rm } = await import('node:fs/promises')
+  const a = await addPhoto(s.root, metadata, 'a', { event: 'x' })
+  await addPhoto(s.root, metadata, 'b', { event: 'x' })
+  await s.sync.run()
+  await rm(a)
+  await s.sync.run()
+  await s.sync.run()
+  assert.equal(s.store.get('a').status, 'missing', 'scans never drop it')
+  assert.equal(s.store.get('b').status, 'ok')
+})

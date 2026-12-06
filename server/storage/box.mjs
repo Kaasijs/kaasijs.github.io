@@ -5,7 +5,9 @@
 // There is deliberately no delete: this adapter can list, read, copy either way, hash and overwrite a file, nothing more.
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { mkdir, rm, stat as fsStat, writeFile } from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { StorageError } from '../errors.mjs'
@@ -53,18 +55,30 @@ const failure = (res) => new StorageError(
   HINTS.find(([pattern]) => pattern.test(res.stderr))?.[1],
 )
 
-// box: { host, user, keyPath }; tmpDir: where sftp batch files and uploads in flight are kept
-export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
+// Every ssh or sftp call is a new login, which costs about half a second (a second for sftp) however small the job. Where OpenSSH can share one
+// connection between its processes (Linux and macOS, not Windows) all calls ride on one that stays open for two minutes: about 0.07 s per ssh call.
+const SHARE_FOR = 120 // seconds an unused shared connection stays open
+const SOCKET_PATH_MAX = 56 // a unix socket path is limited to about 100 characters, and the file name takes 44 of them
+const MUX_ERROR = /mux_client|mux_listener|ControlSocket|ControlPath|control socket/i // what ssh says when sharing does not work here
+
+// box: { host, user, keyPath }; tmpDir: where sftp batch files and uploads in flight are kept; share: share one connection (when the system can)
+export function createBoxStorage(box, { exec = promisify(execFile), tmpDir, share = process.platform !== 'win32' }) {
   const target = `${box.user}@${box.host}`
   const options = ['-i', box.keyPath, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3']
-  const sshArgs = ['-p', '23', ...options] // Storage Boxes take ssh on port 23
-  const sftpArgs = ['-P', '23', ...options]
+  const socketDir = share ? [tmpDir, path.join(os.tmpdir(), 'kaasijs-ssh')].find((dir) => dir && dir.length <= SOCKET_PATH_MAX) : undefined
+  let sharing = false
+  if (socketDir) {
+    try { mkdirSync(socketDir, { recursive: true, mode: 0o700 }); sharing = true } catch { /* no place for the socket: one connection per call, as before */ }
+  }
+  const sharedOptions = sharing ? ['-o', 'ControlMaster=auto', '-o', `ControlPath=${socketDir}/cm-%C`, '-o', `ControlPersist=${SHARE_FOR}`] : []
+  const optionsNow = () => (sharing ? [...options, ...sharedOptions] : options)
+  const sshArgs = () => ['-p', '23', ...optionsNow()] // Storage Boxes take ssh on port 23
+  const sftpArgs = () => ['-P', '23', ...optionsNow()]
   const limit = limiter(3)
 
-  // Never throws for a non-zero exit: the callers read the exit code and stderr. Errors carry only a code, never the command line.
-  const call = (file, args) => limit(async () => {
+  const attempt = (file, makeArgs) => limit(async () => {
     try {
-      const { stdout, stderr } = await exec(file, args, { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000, killSignal: 'SIGKILL', windowsHide: true })
+      const { stdout, stderr } = await exec(file, makeArgs(), { maxBuffer: 64 * 1024 * 1024, timeout: 10 * 60_000, killSignal: 'SIGKILL', windowsHide: true })
       return { stdout, stderr, exitCode: 0 }
     } catch (err) {
       if (err?.killed) throw new StorageError('storage_timeout')
@@ -72,7 +86,17 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
       throw new StorageError('storage_unreachable') // ssh itself could not be started
     }
   })
-  const ssh = (command) => call('ssh', [...sshArgs, target, command])
+
+  // Never throws for a non-zero exit: the callers read the exit code and stderr. Errors carry only a code, never the command line.
+  async function call(file, makeArgs) {
+    const res = await attempt(file, makeArgs)
+    if (sharing && res.exitCode !== 0 && MUX_ERROR.test(res.stderr)) { // this system cannot share a connection after all: carry on with one each
+      sharing = false
+      return attempt(file, makeArgs)
+    }
+    return res
+  }
+  const ssh = (command) => call('ssh', () => [...sshArgs(), target, command])
 
   // One sftp session for many files. The batch file has a random name: a pid + time name can collide under concurrency.
   async function batch(lines) {
@@ -80,7 +104,7 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
     const file = path.join(tmpDir, `${randomUUID()}.sftp`)
     await writeFile(file, `${lines.join('\n')}\n`)
     try {
-      const res = await call('sftp', [...sftpArgs, '-b', file, target])
+      const res = await call('sftp', () => [...sftpArgs(), '-b', file, target])
       if (res.exitCode !== 0) throw failure(res)
     } finally {
       await rm(file, { force: true })
@@ -120,6 +144,8 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
     return { ok, missing }
   }
 
+  const madeFolders = new Set()
+
   // items: [{ local, remote }]. Missing folders are created; an existing file with the same name is replaced.
   // Each file is uploaded as "<name>.part" and then renamed over the real name, so a connection that drops half way can never leave
   // a half-written file in its place (checked on the real box: put overwrites exactly and rename replaces an existing file).
@@ -132,10 +158,18 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
       return parts.map((_, i) => parts.slice(0, i + 1).join('/'))
     }))
     folders.delete('.')
-    await batch([
-      ...[...folders].map((folder) => `-mkdir "${folder}"`),
-      ...jobs.flatMap((job) => [`put "${job.from}" "${job.to}.part"`, `rename "${job.to}.part" "${job.to}"`]),
-    ])
+    const transfers = jobs.flatMap((job) => [`put "${job.from}" "${job.to}.part"`, `rename "${job.to}.part" "${job.to}"`])
+    const send = (making) => batch([...making.map((folder) => `-mkdir "${folder}"`), ...transfers])
+    // a folder this adapter has already made (or found) is not asked for again: each -mkdir is a round trip to the box
+    const making = [...folders].filter((folder) => !madeFolders.has(folder))
+    try {
+      await send(making)
+    } catch (err) {
+      if (making.length === folders.size || err.code !== 'storage_failed') throw err // nothing was skipped, or the box is not answering: a real failure
+      madeFolders.clear() // a folder we counted on is gone: once more, making all of them
+      await send([...folders])
+    }
+    for (const folder of folders) madeFolders.add(folder)
   }
 
   // Moves a file inside the box (an sftp rename; the target folder is created). The caller picks a name that is not taken.
@@ -178,14 +212,15 @@ export function createBoxStorage(box, { exec = promisify(execFile), tmpDir }) {
   }
 
   // Replaces a small file. With backupTo, the old content is copied there first, in the same sftp session.
-  async function writeText(file, text, { backupTo } = {}) {
+  // previous: the text the caller has just read (null: it is known not to exist). Without it the old text is read from the box first.
+  async function writeText(file, text, { backupTo, previous } = {}) {
     await mkdir(tmpDir, { recursive: true })
     const fresh = path.join(tmpDir, `${randomUUID()}.new`)
     const old = path.join(tmpDir, `${randomUUID()}.old`)
     try {
       const items = []
       if (backupTo) {
-        const before = await readText(file)
+        const before = previous === undefined ? await readText(file) : previous
         if (before !== null) {
           await writeFile(old, before)
           items.push({ local: old, remote: backupTo })

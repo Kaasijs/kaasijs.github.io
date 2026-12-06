@@ -1,17 +1,20 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { profilePicture } from '../api.js'
 import { profileUrl } from '../profile.js'
 
-// A round profile picture, or the first letter of the name when there is no picture for it. --size sets how big (44px by default).
+// A round profile picture, or the first letter of the name when there is no picture for it. A picture put in public/profiles by hand
+// comes first, then the one taken from their Discord when they were registered. --size sets how big (44px by default).
 const props = defineProps({ name: { type: String, required: true } })
-const missing = ref(false)
-watch(() => props.name, () => { missing.value = false })
+const tried = ref(0) // how many of the sources have failed
+const sources = computed(() => [profileUrl(props.name), profilePicture(props.name)])
+watch(() => props.name, () => { tried.value = 0 })
 </script>
 
 <template>
   <span class="pic">
     {{ [...name][0] }}
-    <img v-if="!missing" :src="profileUrl(name)" alt="" @error="missing = true" />
+    <img v-if="tried < sources.length" :key="tried" :src="sources[tried]" alt="" @error="tried++" />
   </span>
 </template>
 

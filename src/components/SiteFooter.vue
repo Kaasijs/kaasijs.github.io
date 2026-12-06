@@ -1,5 +1,5 @@
 <template>
-  <!-- the group photo is the bottom of every page that has one -->
+  <!-- the group photo is the bottom of every page (App.vue) -->
   <footer>
     <img v-reveal src="/assets/footer.webp" alt="Kaasijs and friends" loading="lazy" />
   </footer>

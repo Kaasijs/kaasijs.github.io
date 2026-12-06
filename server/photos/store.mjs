@@ -24,14 +24,26 @@ function revive(item) { // a record from a file on disk, with anything missing o
   return rec
 }
 
-export function createStore({ storage, dataDir }) {
+const BOX_SAVE_DELAY = 5000 // ms to wait for more changes before the index goes to the box
+
+// queue: the shared job queue, which lets the box save run in the background without overlapping another job; log: where a failed save is noted
+export function createStore({ storage, dataDir, queue, log = () => {} }) {
   const photos = new Map()
   const localFile = path.join(dataDir, 'meta', 'index.json')
   let rev = 0 // changes whenever a record does, so cached answers can tell
   let sorted = null
   let loaded = false
+  let timer = null // the box save that is waiting for more changes
+  let handedOver = null // the box save the queue has been given and has not finished yet
 
   const snapshot = () => JSON.stringify({ v: 1, rev, builtAt: new Date().toISOString(), photos: [...photos.values()] })
+  const uploadIndex = () => storage.writeText(PHOTO_INDEX, snapshot()).catch(() => log({ op: 'index', error: 'box_save_failed' })) // never rejects
+  function handToQueue() {
+    timer = null
+    const mine = queue.run(uploadIndex).catch(() => log({ op: 'index', error: 'box_save_failed' })) // a full queue drops it: the next change saves again
+    handedOver = mine
+    mine.then(() => { if (handedOver === mine) handedOver = null })
+  }
 
   return {
     get rev() { return rev },
@@ -66,5 +78,25 @@ export function createStore({ storage, dataDir }) {
       await rename(part, localFile)
     },
     saveBox: () => storage.writeText(PHOTO_INDEX, snapshot()), // refused while WRITE_TO_BOX is off; no history copy, it is rebuildable
+
+    // Saves the index to the box in the background, a few seconds from now, so whoever changed it does not wait for the upload: the box's copy is
+    // only a cache that a scan can rebuild, and the local copy is already saved. A burst of changes (a bulk edit, ten uploads) is one upload,
+    // after it, and it goes through the queue so it never overlaps another job. A store without a queue saves at once.
+    saveBoxSoon() {
+      if (!queue) { uploadIndex(); return }
+      clearTimeout(timer)
+      timer = setTimeout(handToQueue, BOX_SAVE_DELAY)
+      timer.unref() // a save that is still waiting never keeps the server (or a test) from ending: flush() does it first
+    },
+
+    // Whatever is waiting to go to the box goes now (the server does this before it stops)
+    async flush() {
+      if (timer) {
+        clearTimeout(timer)
+        timer = null
+        await uploadIndex()
+      }
+      await handedOver
+    },
   }
 }

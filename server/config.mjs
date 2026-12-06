@@ -45,6 +45,7 @@ export function loadConfig(env = process.env) {
     clientId: need('DISCORD_CLIENT_ID'),
     clientSecret: need('DISCORD_CLIENT_SECRET'),
     api: env.DISCORD_API || 'https://discord.com/api', // overridden by the tests, which run a mock Discord
+    cdn: env.DISCORD_CDN || 'https://cdn.discordapp.com', // where avatars are fetched from (the tests use their own)
     authorize: env.DISCORD_AUTHORIZE_URL || 'https://discord.com/oauth2/authorize',
     botToken: env.DISCORD_BOT_TOKEN || '', // optional: the bot that sends direct messages
   }

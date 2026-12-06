@@ -24,10 +24,10 @@ const objectOf = (body) => {
   return body
 }
 
-export function adminRoutes({ route, json, readJson, guardMutation, guardMember, guardUpload }, { cfg, store, registry, editor, sync, queue, trash, uploader }) {
+export function adminRoutes({ route, json, readJson, guardMutation, guardMember, guardUpload }, { cfg, store, registry, editor, sync, queue, trash, uploader, profiles }) {
   const syncStatus = () => {
     const { errors, skipped, ...rest } = sync.status
-    return { ...rest, errors: errors.length, skipped: skipped.length, problems: [...errors.slice(0, 50), ...skipped.slice(0, 50)], queued: queue.size }
+    return { ...rest, missing: store.all().filter((rec) => rec.status === 'missing').length, errors: errors.length, skipped: skipped.length, problems: [...errors.slice(0, 50), ...skipped.slice(0, 50)], queued: queue.size }
   }
   const personView = (person) => {
     const [entry] = knownPeople(store.all(), registry).filter((known) => known.name === person.name)
@@ -96,6 +96,12 @@ export function adminRoutes({ route, json, readJson, guardMutation, guardMember,
     json(ctx.res, 200, await editor.edit(body, (rec) => taggedIn(rec, ctx.viewer)))
   })
 
+  // POST /api/admin/forget-missing -> { removed }: drops the photos whose file is gone from the box
+  route('POST', '/api/admin/forget-missing', async (ctx) => {
+    guardMutation(ctx)
+    json(ctx.res, 200, await trash.forgetMissing())
+  })
+
   // POST /api/admin/trash { ids } -> { results }: moves the originals to /photos/trash on the box and drops the photos from the library
   route('POST', '/api/admin/trash', async (ctx) => {
     guardMutation(ctx)
@@ -124,6 +130,7 @@ export function adminRoutes({ route, json, readJson, guardMutation, guardMember,
     const discord = body.discord === undefined || body.discord === null || body.discord === '' ? '' : String(body.discord).trim()
     if (discord && !/^\d{15,25}$/.test(discord)) throw new HttpError(400, 'bad_discord_id')
     const person = await queue.run(() => registry.upsertPerson({ name, discord }))
+    profiles.ensure(person) // registering someone fetches their Discord picture, in the background
     json(ctx.res, 200, { person: personView(person) })
   })
 

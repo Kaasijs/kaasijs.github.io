@@ -57,6 +57,13 @@ async function rescan() {
   followScan()
 }
 
+async function forgetMissing() {
+  if (!confirm(`Remove ${scan.value.missing} photos from the library? Their files are already gone from the box.`)) return
+  try { await api.admin.forgetMissing() } catch { return }
+  scan.value = await api.admin.scanStatus().catch(() => scan.value)
+  await load(true)
+}
+
 async function start() {
   ready.value = true
   if (member.value) return load(true)
@@ -88,6 +95,7 @@ function onApplied(results) {
     <div v-if="!member" class="bar">
       <span class="scan" :title="scanTitle" aria-live="polite">{{ scanText }}</span>
       <UploadBox @added="addPhotos" />
+      <button v-if="scan?.missing" class="chip" type="button" :disabled="scan?.state === 'running'" @click="forgetMissing">remove {{ scan.missing }} missing</button>
       <button class="chip" type="button" :disabled="scan?.state === 'running'" @click="rescan">rescan</button>
     </div>
 

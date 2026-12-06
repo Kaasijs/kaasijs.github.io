@@ -72,7 +72,7 @@ export function cardRoutes({ route, json, readJson, saveBody, guardOrigin, guard
     if (!ctx.viewer.admin && normName(ctx.viewer.person) !== key) throw new HttpError(403, 'forbidden')
     const person = find(key, ctx.viewer)
     if (!person) throw new HttpError(404, 'not_found')
-    const card = cleanCard(objectOf(await readJson(ctx.req)), { strict: true })
+    const card = cleanCard(objectOf(await readJson(ctx.req, 8 * 1024 * 1024)), { strict: true })
     json(ctx.res, 200, { card: view(await queue.run(() => registry.setCard(person.name, card))) })
   })
 

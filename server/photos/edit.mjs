@@ -132,7 +132,7 @@ export function createEditor({ store, registry, storage, metadata, queue, dataDi
     if (accessJobs.length) await accessStage(accessJobs)
     if (planned.some((plan) => plan.committed)) { // one index write for the whole request
       await store.saveLocal().catch(() => log({ op: 'index', error: 'local_save_failed' }))
-      await store.saveBox().catch(() => log({ op: 'index', error: 'box_save_failed' })) // the next scan or edit saves it again
+      store.saveBoxSoon() // the box's copy follows in the background, a few seconds from now (the local copy is saved)
     }
     return answer(false, planned)
   }

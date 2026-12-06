@@ -6,7 +6,6 @@ import usePhoto from '../usePhoto.js'
 import PhotoSlideshow from '../components/PhotoSlideshow.vue'
 import CardView from '../components/CardView.vue'
 import PhotoDetails from '../components/PhotoDetails.vue'
-import SiteFooter from '../components/SiteFooter.vue'
 
 // three.js is the heaviest part of the site, so the avatar loads after the page has already painted.
 // Until then an empty box stands in for it, so nothing shifts when it arrives.
@@ -46,8 +45,6 @@ api.card('kaasijs').then((answer) => { card.value = answer.card }, () => {})
   <CardView v-if="card" id="card" :card="card" embedded />
 
   <PhotoDetails :photo="open" :list="recent" @show="show" @close="close" />
-
-  <SiteFooter />
 </template>
 
 <style scoped>

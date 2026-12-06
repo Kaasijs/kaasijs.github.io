@@ -40,6 +40,7 @@ export const photo = (id) => call(`/api/photos/${encodeURIComponent(id)}`) // on
 
 export const card = (name) => call(`/api/cards/${encodeURIComponent(name)}`) // { card: { name, tagline, bio, links, background, avatar } }, for anyone
 
+export const profilePicture = (name) => `${API}/api/profiles/${encodeURIComponent(name.toLowerCase())}` // the picture taken from their Discord
 export const cardImage = (file) => `${API}/card-images/${file}` // a card's background or pricesheet picture
 
 export const headpets = (name) => call(`/api/cards/${encodeURIComponent(name)}/headpets`, { method: 'POST', body: { page: location.href } }) // tells that person on Discord, and where it happened
@@ -76,6 +77,7 @@ export const admin = {
   savePerson: (person) => call('/api/admin/people', { method: 'PUT', body: person }), // { person }
   scan: () => call('/api/admin/sync', { method: 'POST' }),
   scanStatus: () => call('/api/admin/sync'),
+  forgetMissing: () => call('/api/admin/forget-missing', { method: 'POST' }), // { removed }: the photos whose file is gone from the box
   trash: (ids) => call('/api/admin/trash', { method: 'POST', body: { ids } }), // { results: [{ id, status, error? }] }
   // One JPEG, sent as it is (the file itself is the body). -> { photo, similar }. An ApiError carries `of`, the photo it repeats, for 'duplicate'.
   async upload(file) {

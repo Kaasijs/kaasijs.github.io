@@ -26,6 +26,13 @@ export function createTrash({ store, registry, storage, queue, dataDir, writeToB
   }
 
   return {
+    // Photos whose file has vanished from the box (marked missing by a scan) leave the library; nothing is moved, there is nothing to move.
+    async forgetMissing() {
+      const ids = store.all().filter((rec) => rec.status === 'missing').map((rec) => rec.id)
+      if (!ids.length) return { removed: 0 }
+      const { results } = await this.run({ ids })
+      return { removed: results.filter((result) => result.status === 'ok').length }
+    },
     // body: { ids } -> { results: [{ id, status: 'ok' | 'error', error? }] }
     async run(body) {
       const ids = validateIds(body?.ids)
@@ -35,7 +42,7 @@ export function createTrash({ store, registry, storage, queue, dataDir, writeToB
         for (const id of ids) results.push(await trashOne(id))
         if (results.some((result) => result.status === 'ok')) {
           await store.saveLocal().catch(() => {})
-          await store.saveBox().catch(() => {}) // the next scan or edit saves it again
+          store.saveBoxSoon() // the box's copy follows in the background
         }
         return { results }
       })
